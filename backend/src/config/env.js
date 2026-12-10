@@ -5,7 +5,11 @@ require('dotenv').config();
 const envSchema = Joi.object({
   PORT: Joi.number().default(3000),
   NODE_ENV: Joi.string().valid('development', 'production', 'test').default('development'),
-  DB_URI: Joi.string().optional().allow('').default('mongodb://127.0.0.1:27017/vadhiv'),
+  DB_URI: Joi.string().when('NODE_ENV', {
+    is: 'production',
+    then: Joi.string().min(1).required(),
+    otherwise: Joi.string().optional().allow('').default('mongodb://127.0.0.1:27017/vadhiv'),
+  }),
   JWT_ACCESS_SECRET: Joi.string().min(32).required(),
   JWT_REFRESH_SECRET: Joi.string().min(32).required(),
   JWT_ACCESS_EXPIRY: Joi.string().default('15m'),
@@ -22,6 +26,20 @@ const envSchema = Joi.object({
 const { error, value: envVars } = envSchema.validate(process.env);
 if (error) {
   throw new Error(`Config validation error: ${error.message}`);
+}
+
+if (envVars.NODE_ENV === 'production') {
+  const exampleSecrets = [
+    'your_access_secret_here_min_32_chars',
+    'your_refresh_secret_here_min_32_chars',
+  ];
+  if (
+    envVars.JWT_ACCESS_SECRET === envVars.JWT_REFRESH_SECRET ||
+    exampleSecrets.includes(envVars.JWT_ACCESS_SECRET) ||
+    exampleSecrets.includes(envVars.JWT_REFRESH_SECRET)
+  ) {
+    throw new Error('Production JWT secrets must be distinct and must not use example placeholders.');
+  }
 }
 
 const config = Object.freeze({
