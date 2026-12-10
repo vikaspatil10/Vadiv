@@ -29,8 +29,8 @@ const createApp = () => {
   app.use(
     cors({
       origin: (origin, callback) => {
-        // Allow requests with no origin (e.g. mobile apps, curl) in non-production
-        if (!origin && !config.isProduction) return callback(null, true);
+        // Requests without an Origin header are not subject to browser CORS.
+        if (!origin) return callback(null, true);
         if (config.cors.allowedOrigins.includes(origin)) return callback(null, true);
         callback(new Error(`CORS: origin '${origin}' not allowed`));
       },
