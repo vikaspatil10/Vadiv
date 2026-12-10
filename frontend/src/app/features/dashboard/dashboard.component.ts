@@ -130,15 +130,13 @@ export class DashboardComponent implements OnInit, OnDestroy {
     });
 
     // Load live orders
-    this.orderService.getOrders({ status: 'pending,accepted,preparing,ready,served' } as any).subscribe(res => {
-      this.liveOrders = ((res.data as any) || []).filter((o: any) =>
-        ['pending','accepted','preparing','ready','served'].includes(o.status)
-      );
-      this.cdr.markForCheck();
-    });
+    this.loadLiveOrders();
 
     // Real-time order updates
     this.subs.push(
+      this.socketService.connected.subscribe(connected => {
+        if (connected) this.loadLiveOrders();
+      }),
       this.socketService.onOrderNew().subscribe(({ order }) => {
         this.liveOrders.unshift(order);
         this.cdr.markForCheck();
@@ -152,6 +150,15 @@ export class DashboardComponent implements OnInit, OnDestroy {
         this.cdr.markForCheck();
       }),
     );
+  }
+
+  private loadLiveOrders(): void {
+    this.orderService.getOrders({ status: 'pending,accepted,preparing,ready,served' } as any).subscribe(res => {
+      this.liveOrders = ((res.data as any) || []).filter((order: any) =>
+        ['pending', 'accepted', 'preparing', 'ready', 'served'].includes(order.status)
+      );
+      this.cdr.markForCheck();
+    });
   }
 
   ngOnDestroy(): void { this.subs.forEach(s => s.unsubscribe()); }

@@ -12,11 +12,22 @@ import { AuthService } from '../../../core/services/auth.service';
 @Component({
   selector: 'app-order-list',
   changeDetection: ChangeDetectionStrategy.OnPush,
+  styles: [`
+    .order-page { padding: 24px; }
+    .order-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(320px,100%),1fr)); gap:16px; }
+    @media (max-width: 760px) {
+      .order-page { padding: 12px; }
+      .order-grid { grid-template-columns:minmax(0,1fr); gap:10px; }
+      .order-actions button { flex:1 1 calc(50% - 8px); min-height:44px; }
+      .filter-row { gap:8px !important; }
+      .status-filter { width:min(42vw,160px) !important; }
+    }
+  `],
   template: `
-    <div style="padding:24px">
+    <div class="order-page">
       <!-- Filters -->
-      <div style="display:flex;gap:12px;flex-wrap:wrap;margin-bottom:16px;align-items:center">
-        <mat-form-field appearance="outline" style="width:160px">
+      <div class="filter-row" style="display:flex;gap:12px;flex-wrap:wrap;margin-bottom:16px;align-items:center">
+        <mat-form-field class="status-filter" appearance="outline" style="width:160px">
           <mat-label>Status</mat-label>
           <mat-select [formControl]="statusFilter">
             <mat-option value="">All</mat-option>
@@ -36,7 +47,7 @@ import { AuthService } from '../../../core/services/auth.service';
       </div>
 
       <!-- Order cards grid -->
-      <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:16px">
+      <div class="order-grid">
         <mat-card *ngFor="let order of filteredOrders; trackBy: trackById"
           [style.border-top]="'4px solid ' + statusColor(order.status)">
           <!-- Header -->
@@ -64,7 +75,7 @@ import { AuthService } from '../../../core/services/auth.service';
           </div>
 
           <!-- Actions -->
-          <mat-card-actions style="display:flex;gap:8px;flex-wrap:wrap;padding:0">
+          <mat-card-actions class="order-actions" style="display:flex;gap:8px;flex-wrap:wrap;padding:0">
             <!-- Status progression -->
             <ng-container [ngSwitch]="order.status">
               <button *ngSwitchCase="'pending'" mat-stroked-button color="primary"
@@ -132,17 +143,21 @@ export class OrderListComponent implements OnInit, OnDestroy {
 
     this.subs.push(
       this.statusFilter.valueChanges.subscribe(() => this.cdr.markForCheck()),
+      this.socketService.connected.subscribe(connected => {
+        if (connected) this.load();
+      }),
       this.socketService.onOrderNew().subscribe(({ order }) => {
-        this.orders.unshift(order);
+        this.upsertOrder(order);
         this.cdr.markForCheck();
       }),
-      this.socketService.onOrderStatusChanged().subscribe(({ orderId, status }) => {
-        const o = this.orders.find(x => x._id === orderId);
-        if (o) { o.status = status; this.cdr.markForCheck(); }
+      this.socketService.onOrderUpdated().subscribe(({ orderId, changes }) => {
+        this.mergeOrder(orderId, changes);
+      }),
+      this.socketService.onOrderStatusChanged().subscribe(({ orderId, status, updatedAt }) => {
+        this.mergeOrder(orderId, { status, updatedAt });
       }),
       this.socketService.onOrderCancelled().subscribe(({ orderId }) => {
-        const o = this.orders.find(x => x._id === orderId);
-        if (o) { o.status = 'cancelled'; this.cdr.markForCheck(); }
+        this.mergeOrder(orderId, { status: 'cancelled' });
       }),
     );
   }
@@ -156,7 +171,13 @@ export class OrderListComponent implements OnInit, OnDestroy {
 
   updateStatus(order: any, status: string): void {
     this.orderService.updateStatus(order._id, status).subscribe({
-      next: () => this.snack.open(`Order ${status}`, 'OK', { duration: 2000 }),
+      next: res => {
+        const updated = (res as any).data;
+        if (updated) this.upsertOrder(updated);
+        else this.mergeOrder(order._id, { status });
+        this.snack.open(`Order ${status}`, 'OK', { duration: 2000 });
+        this.cdr.markForCheck();
+      },
       error: err => this.snack.open(err.error?.message || 'Failed', 'OK', { duration: 4000 }),
     });
   }
@@ -173,7 +194,13 @@ export class OrderListComponent implements OnInit, OnDestroy {
     ref.afterClosed().subscribe(ok => {
       if (ok) {
         this.orderService.cancelOrder(order._id, 'Cancelled by staff').subscribe({
-          next: () => this.snack.open('Order cancelled', 'OK', { duration: 2000 }),
+          next: res => {
+            const updated = (res as any).data;
+            if (updated) this.upsertOrder(updated);
+            else this.mergeOrder(order._id, { status: 'cancelled' });
+            this.snack.open('Order cancelled', 'OK', { duration: 2000 });
+            this.cdr.markForCheck();
+          },
           error: err => this.snack.open(err.error?.message || 'Failed', 'OK', { duration: 4000 }),
         });
       }
@@ -192,6 +219,19 @@ export class OrderListComponent implements OnInit, OnDestroy {
       ready: '#4caf50', served: '#9c27b0', completed: '#009688', cancelled: '#9e9e9e',
     };
     return colors[status] || '#e0e0e0';
+  }
+
+  private upsertOrder(order: any): void {
+    const index = this.orders.findIndex(existing => existing._id === order._id);
+    if (index < 0) this.orders = [order, ...this.orders];
+    else this.orders = this.orders.map((existing, i) => i === index ? { ...existing, ...order } : existing);
+  }
+
+  private mergeOrder(orderId: string, changes: any): void {
+    const current = this.orders.find(order => order._id === orderId);
+    if (current) this.upsertOrder({ ...current, ...changes, _id: orderId });
+    else if (changes && typeof changes === 'object' && changes._id) this.upsertOrder(changes);
+    this.cdr.markForCheck();
   }
 
   trackById(_: number, o: any): string { return o._id; }

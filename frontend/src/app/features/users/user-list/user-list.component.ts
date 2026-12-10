@@ -4,6 +4,7 @@ import { MatSnackBar } from '@angular/material/snack-bar';
 import { UserService } from '../user.service';
 import { UserFormComponent } from '../user-form/user-form.component';
 import { ConfirmDialogComponent } from '../../../shared/components/confirm-dialog/confirm-dialog.component';
+import { PasswordResetDialogComponent } from '../password-reset-dialog/password-reset-dialog.component';
 
 @Component({
   selector: 'app-user-list',
@@ -49,6 +50,7 @@ import { ConfirmDialogComponent } from '../../../shared/components/confirm-dialo
           <mat-header-cell *matHeaderCellDef>Actions</mat-header-cell>
           <mat-cell *matCellDef="let u">
             <button mat-icon-button (click)="openForm(u)" matTooltip="Edit"><mat-icon>edit</mat-icon></button>
+            <button mat-icon-button (click)="changePassword(u)" matTooltip="Change password"><mat-icon>key</mat-icon></button>
             <button mat-icon-button (click)="deactivate(u)" matTooltip="Deactivate" [disabled]="!u.isActive"><mat-icon>block</mat-icon></button>
             <button mat-icon-button color="warn" (click)="delete(u)" matTooltip="Delete"><mat-icon>delete</mat-icon></button>
           </mat-cell>
@@ -86,6 +88,17 @@ export class UserListComponent implements OnInit {
   openForm(user?: any): void {
     const ref = this.dialog.open(UserFormComponent, { width: '440px', data: user });
     ref.afterClosed().subscribe(ok => { if (ok) this.load(); });
+  }
+
+  changePassword(user: any): void {
+    const ref = this.dialog.open(PasswordResetDialogComponent, {
+      width: '420px',
+      maxWidth: 'calc(100vw - 32px)',
+      data: user,
+    });
+    ref.afterClosed().subscribe(changed => {
+      if (changed) this.snack.open('Password updated and existing sessions revoked', 'OK', { duration: 3500 });
+    });
   }
 
   deactivate(user: any): void {

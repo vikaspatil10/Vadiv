@@ -32,17 +32,34 @@ const initSocketIO = (httpServer) => {
     transports: ['websocket', 'polling'],
   });
 
-  // Redis adapter for horizontal scaling (Req 18.6) — optional, skipped if Redis unavailable
+  // Attach the Redis adapter after the async client connection is ready.
   try {
-    const { isRedisAvailable } = require('../config/redis');
     const pubClient = getRedisClient();
-    if (isRedisAvailable()) {
+    let adapterAttached = false;
+    const attachRedisAdapter = async () => {
+      if (adapterAttached || pubClient.status !== 'ready') return;
+      adapterAttached = true;
       const subClient = pubClient.duplicate();
+      subClient.on('error', (err) => logger.warn('Socket.IO Redis subscriber error', { error: err.message }));
+      if (subClient.status !== 'ready') {
+        await new Promise((resolve, reject) => {
+          subClient.once('ready', resolve);
+          subClient.once('error', reject);
+          if (subClient.status === 'wait') subClient.connect().catch(reject);
+        });
+      }
       io.adapter(createAdapter(pubClient, subClient));
       logger.info('Socket.IO Redis adapter attached');
-    } else {
-      logger.warn('Socket.IO running without Redis adapter (single-instance mode)');
-    }
+    };
+
+    if (pubClient.status === 'ready') attachRedisAdapter().catch((err) => {
+      adapterAttached = false;
+      logger.warn('Socket.IO Redis adapter skipped', { error: err.message });
+    });
+    else pubClient.once('ready', () => attachRedisAdapter().catch((err) => {
+      adapterAttached = false;
+      logger.warn('Socket.IO Redis adapter skipped', { error: err.message });
+    }));
   } catch (err) {
     logger.warn('Socket.IO Redis adapter skipped', { error: err.message });
   }

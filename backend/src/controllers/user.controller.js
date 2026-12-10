@@ -2,6 +2,7 @@
 const userService = require('../services/user.service');
 const asyncHandler = require('../utils/asyncHandler');
 const { successResponse, paginatedResponse } = require('../utils/response');
+const passwordResetService = require('../services/passwordReset.service');
 
 /**
  * User controller — thin layer that delegates to user.service and formats
@@ -58,6 +59,11 @@ const updateUserHandler = asyncHandler(async (req, res) => {
   return successResponse(res, user, 'User updated successfully');
 });
 
+const resetUserPasswordHandler = asyncHandler(async (req, res) => {
+  await passwordResetService.resetPassword(req.params.id, req.body.password, req.user.id);
+  return successResponse(res, null, 'User password changed successfully');
+});
+
 /**
  * PATCH /api/v1/users/:id/deactivate
  * Deactivate a user account (isActive = false).
@@ -85,6 +91,7 @@ module.exports = {
   createUserHandler,
   getUserHandler,
   updateUserHandler,
+  resetUserPasswordHandler,
   deactivateUserHandler,
   deleteUserHandler,
 };

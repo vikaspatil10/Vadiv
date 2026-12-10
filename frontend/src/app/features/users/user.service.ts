@@ -21,6 +21,9 @@ export class UserService {
   updateUser(id: string, data: unknown): Observable<ApiResponse<unknown>> {
     return this.http.put<ApiResponse<unknown>>(`${this.url}/${id}`, data);
   }
+  resetPassword(id: string, data: { password: string }): Observable<ApiResponse<null>> {
+    return this.http.post<ApiResponse<null>>(`${this.url}/${id}/password-reset`, data);
+  }
   deactivateUser(id: string): Observable<ApiResponse<unknown>> {
     return this.http.patch<ApiResponse<unknown>>(`${this.url}/${id}/deactivate`, {});
   }

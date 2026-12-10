@@ -1,5 +1,6 @@
 import { Component, OnInit, OnDestroy, ChangeDetectionStrategy, ChangeDetectorRef } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
+import { MatSnackBar } from '@angular/material/snack-bar';
 import { interval, Subscription } from 'rxjs';
 import { switchMap } from 'rxjs/operators';
 import { SocketService } from '../../core/services/socket.service';
@@ -86,6 +87,7 @@ export class KdsComponent implements OnInit, OnDestroy {
     private http: HttpClient,
     private socketService: SocketService,
     private orderService: OrderService,
+    private snack: MatSnackBar,
     private cdr: ChangeDetectorRef,
   ) {}
 
@@ -97,7 +99,7 @@ export class KdsComponent implements OnInit, OnDestroy {
 
     this.subs.push(
       this.socketService.onOrderNew().subscribe(({ order }) => { this.orders.push(order); this.playSound(); this.cdr.markForCheck(); }),
-      this.socketService.onOrderUpdated().subscribe(({ orderId, changes }) => { this.replaceOrder(orderId, changes); }),
+      this.socketService.onOrderUpdated().subscribe(({ orderId, changes }) => { this.mergeOrder(orderId, changes); }),
       this.socketService.onOrderStatusChanged().subscribe(({ orderId, status }) => {
         const o = this.orders.find(x => x._id === orderId);
         if (o) { o.status = status; this.cdr.markForCheck(); }
@@ -126,7 +128,36 @@ export class KdsComponent implements OnInit, OnDestroy {
   }
 
   updateStatus(order: any, status: string): void {
-    this.orderService.updateStatus(order._id, status).subscribe();
+    this.orderService.updateStatus(order._id, status).subscribe({
+      next: (res: any) => {
+        const updated = res.data;
+        if (updated) this.mergeOrder(order._id, updated);
+        else {
+          const current = this.orders.find(item => item._id === order._id);
+          if (current) current.status = status;
+          if (['completed', 'cancelled', 'served'].includes(status)) {
+            this.orders = this.orders.filter(item => item._id !== order._id);
+          }
+          this.cdr.markForCheck();
+        }
+      },
+      error: (error) => {
+        this.snack.open(error.error?.message || 'Could not update order status', 'OK', { duration: 3500 });
+      },
+    });
+  }
+
+  private mergeOrder(orderId: string, changes: any): void {
+    const index = this.orders.findIndex(order => order._id === orderId);
+    if (index >= 0) {
+      const updated = { ...this.orders[index], ...changes };
+      this.orders = ['completed', 'cancelled', 'served'].includes(updated.status)
+        ? this.orders.filter(order => order._id !== orderId)
+        : this.orders.map((order, currentIndex) => currentIndex === index ? updated : order);
+    } else if (changes?._id && !['completed', 'cancelled', 'served'].includes(changes.status)) {
+      this.orders = [...this.orders, changes];
+    }
+    this.cdr.markForCheck();
   }
 
   elapsed(order: any): string {
@@ -141,11 +172,6 @@ export class KdsComponent implements OnInit, OnDestroy {
   }
 
   trackById(_: number, o: any): string { return o._id; }
-
-  private replaceOrder(orderId: string, changes: any): void {
-    const idx = this.orders.findIndex(x => x._id === orderId);
-    if (idx >= 0) { this.orders[idx] = { ...this.orders[idx], ...changes }; this.cdr.markForCheck(); }
-  }
 
   private playSound(): void {
     if (localStorage.getItem('kds_sound') === 'off') return;

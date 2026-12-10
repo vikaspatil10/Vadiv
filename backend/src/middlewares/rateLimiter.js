@@ -35,4 +35,12 @@ const authLimiter = rateLimit({
   skip: (req) => process.env.NODE_ENV === 'development', // skip in dev
 });
 
-module.exports = { globalLimiter, authLimiter };
+const passwordResetLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 5,
+  standardHeaders: true,
+  legacyHeaders: false,
+  handler: rateLimitHandler,
+});
+
+module.exports = { globalLimiter, authLimiter, passwordResetLimiter };

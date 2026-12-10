@@ -100,6 +100,8 @@ cd backend && npm test -- --coverage
 
 For a free hosted deployment using Render and the existing MongoDB Atlas database, follow [Free Web Deployment](DEPLOYMENT_FREE.md).
 
+Admins can change any active user's password from the Users screen. The reset requires an authenticated admin account with `users:update` permission, stores a bcrypt hash, and revokes existing sessions for that user.
+
 ## API Reference
 
 All endpoints are under `/api/v1/`. Authentication via `Authorization: Bearer <token>`.

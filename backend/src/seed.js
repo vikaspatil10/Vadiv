@@ -47,7 +47,7 @@ const CATEGORIES = [
 const SETTINGS = [
   { key: 'maxDiscountPercentage', value: 20, description: 'Maximum discount percentage allowed on bills' },
   { key: 'restaurantName', value: 'The Grand Restaurant', description: 'Restaurant display name' },
-  { key: 'currencySymbol', value: '₹', description: 'Currency symbol' },
+  { key: 'currencySymbol', value: '', description: 'Currency symbol' },
   { key: 'gstSlabs', value: [0, 0.05, 0.12, 0.18], description: 'Available GST rate slabs' },
   { key: 'invoiceFooter', value: 'Thank you for dining with us! Visit again.', description: 'Invoice footer text' },
 ];
@@ -114,7 +114,7 @@ const seed = async () => {
   for (const item of menuItems) {
     await MenuItem.findOneAndUpdate(
       { name: item.name, categoryId: item.categoryId },
-      { $set: { ...item, available: true } },
+      { $setOnInsert: { ...item, available: true } },
       { upsert: true, new: true }
     );
     console.log(`Menu item upserted: ${item.name}`);

@@ -221,7 +221,7 @@ const getReceiptPayload = async (billId) => {
 
   return {
     restaurantName: restaurantSetting?.value ?? 'Restaurant',
-    currencySymbol: currencySetting?.value ?? '₹',
+    currencySymbol: currencySetting?.value ?? '',
     invoiceFooter: footerSetting?.value ?? 'Thank you for dining with us!',
     invoiceNumber: bill.invoiceNumber,
     tableNumber: bill.tableId?.tableNumber,

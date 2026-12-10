@@ -5,6 +5,7 @@ import { MatSnackBar } from '@angular/material/snack-bar';
 import { Subscription } from 'rxjs';
 import { BillingService } from '../billing.service';
 import { SocketService } from '../../../core/services/socket.service';
+import { AppSettingsService } from '../../../core/services/app-settings.service';
 
 @Component({
   selector: 'app-bill',
@@ -12,27 +13,34 @@ import { SocketService } from '../../../core/services/socket.service';
   template: `
     <div style="max-width:700px;margin:24px auto;padding:0 16px" *ngIf="bill">
       <mat-card>
+        <section class="print-area">
+          <header class="invoice-brand">
+            <h1>{{ restaurantName }}</h1>
+            <p>Tax Invoice</p>
+          </header>
         <mat-card-title>Invoice {{ bill.invoiceNumber }}</mat-card-title>
         <mat-card-subtitle>Order {{ bill.orderId?.orderNumber }} · Table {{ bill.tableId?.tableNumber }}</mat-card-subtitle>
 
         <mat-table [dataSource]="bill.items" style="margin:16px 0">
           <ng-container matColumnDef="name"><mat-header-cell *matHeaderCellDef>Item</mat-header-cell><mat-cell *matCellDef="let r">{{ r.name }}</mat-cell></ng-container>
           <ng-container matColumnDef="qty"><mat-header-cell *matHeaderCellDef>Qty</mat-header-cell><mat-cell *matCellDef="let r">{{ r.quantity }}</mat-cell></ng-container>
-          <ng-container matColumnDef="price"><mat-header-cell *matHeaderCellDef>Price</mat-header-cell><mat-cell *matCellDef="let r">₹{{ r.unitPrice }}</mat-cell></ng-container>
-          <ng-container matColumnDef="gst"><mat-header-cell *matHeaderCellDef>GST</mat-header-cell><mat-cell *matCellDef="let r">₹{{ r.gstAmount | number:'1.2-2' }}</mat-cell></ng-container>
-          <ng-container matColumnDef="total"><mat-header-cell *matHeaderCellDef>Total</mat-header-cell><mat-cell *matCellDef="let r">₹{{ r.lineTotal + r.gstAmount | number:'1.2-2' }}</mat-cell></ng-container>
+          <ng-container matColumnDef="price"><mat-header-cell *matHeaderCellDef>Price</mat-header-cell><mat-cell *matCellDef="let r">{{ currencySymbol }}{{ r.unitPrice | number:'1.2-2' }}</mat-cell></ng-container>
+          <ng-container matColumnDef="gst"><mat-header-cell *matHeaderCellDef>GST</mat-header-cell><mat-cell *matCellDef="let r">{{ currencySymbol }}{{ r.gstAmount | number:'1.2-2' }}</mat-cell></ng-container>
+          <ng-container matColumnDef="total"><mat-header-cell *matHeaderCellDef>Total</mat-header-cell><mat-cell *matCellDef="let r">{{ currencySymbol }}{{ r.lineTotal + r.gstAmount | number:'1.2-2' }}</mat-cell></ng-container>
           <mat-header-row *matHeaderRowDef="billCols"></mat-header-row>
           <mat-row *matRowDef="let row; columns: billCols"></mat-row>
         </mat-table>
 
         <div style="text-align:right;padding:8px 0">
-          <div>Subtotal: ₹{{ bill.subtotal }}</div>
-          <div>GST: ₹{{ bill.totalGst | number:'1.2-2' }}</div>
-          <div *ngIf="bill.discountAmount > 0">Discount: -₹{{ bill.discountAmount | number:'1.2-2' }}</div>
-          <div style="font-size:18px;font-weight:600;margin-top:8px">Grand Total: ₹{{ bill.grandTotal | number:'1.2-2' }}</div>
+          <div>Subtotal: {{ currencySymbol }}{{ bill.subtotal | number:'1.2-2' }}</div>
+          <div>GST: {{ currencySymbol }}{{ bill.totalGst | number:'1.2-2' }}</div>
+          <div *ngIf="bill.discountAmount > 0">Discount: -{{ currencySymbol }}{{ bill.discountAmount | number:'1.2-2' }}</div>
+          <div style="font-size:18px;font-weight:600;margin-top:8px">Grand Total: {{ currencySymbol }}{{ bill.grandTotal | number:'1.2-2' }}</div>
         </div>
+          <footer class="invoice-footer">{{ invoiceFooter }}</footer>
+        </section>
 
-        <div *ngIf="bill.status === 'unpaid'" style="margin-top:16px">
+        <div class="no-print" *ngIf="bill.status === 'unpaid'" style="margin-top:16px">
           <form [formGroup]="payForm" (ngSubmit)="pay()">
             <div style="display:flex;gap:12px;align-items:center">
               <mat-form-field appearance="outline">
@@ -52,7 +60,7 @@ import { SocketService } from '../../../core/services/socket.service';
           </form>
         </div>
 
-        <mat-card-actions>
+        <mat-card-actions class="no-print">
           <button mat-button (click)="printReceipt()"><mat-icon>print</mat-icon> Print</button>
           <app-status-badge [status]="bill.status"></app-status-badge>
         </mat-card-actions>
@@ -63,9 +71,13 @@ import { SocketService } from '../../../core/services/socket.service';
 })
 export class BillComponent implements OnInit, OnDestroy {
   bill: any = null;
+  restaurantName = 'Restaurant POS';
+  currencySymbol = '';
+  invoiceFooter = 'Thank you for dining with us!';
   billCols = ['name', 'qty', 'price', 'gst', 'total'];
   payForm!: FormGroup;
   private sub!: Subscription;
+  private settingsSub?: Subscription;
 
   constructor(
     private billingService: BillingService,
@@ -74,9 +86,15 @@ export class BillComponent implements OnInit, OnDestroy {
     private fb: FormBuilder,
     private snack: MatSnackBar,
     private cdr: ChangeDetectorRef,
+    private appSettings: AppSettingsService,
   ) {}
 
   ngOnInit(): void {
+    this.applySettings(this.appSettings.snapshot);
+    this.settingsSub = this.appSettings.settings$.subscribe(settings => {
+      this.applySettings(settings);
+      this.cdr.markForCheck();
+    });
     this.payForm = this.fb.group({
       method: ['cash', Validators.required],
       amount: [null, [Validators.required, Validators.min(0.01)]],
@@ -109,5 +127,14 @@ export class BillComponent implements OnInit, OnDestroy {
     this.billingService.getReceipt(this.bill._id).subscribe(() => window.print());
   }
 
-  ngOnDestroy(): void { this.sub?.unsubscribe(); }
+  ngOnDestroy(): void {
+    this.sub?.unsubscribe();
+    this.settingsSub?.unsubscribe();
+  }
+
+  private applySettings(settings: { restaurantName: string; currencySymbol: string; invoiceFooter: string }): void {
+    this.restaurantName = settings.restaurantName;
+    this.currencySymbol = settings.currencySymbol ?? '';
+    this.invoiceFooter = settings.invoiceFooter;
+  }
 }

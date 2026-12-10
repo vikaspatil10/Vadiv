@@ -22,15 +22,19 @@ import { ReportService } from './report.service';
           </mat-form-field>
           <mat-form-field appearance="outline">
             <mat-label>From</mat-label>
-            <input matInput type="date" formControlName="from">
+            <input matInput [matDatepicker]="fromPicker" formControlName="from">
+            <mat-datepicker-toggle matIconSuffix [for]="fromPicker"></mat-datepicker-toggle>
+            <mat-datepicker #fromPicker></mat-datepicker>
           </mat-form-field>
           <mat-form-field appearance="outline">
             <mat-label>To</mat-label>
-            <input matInput type="date" formControlName="to">
+            <input matInput [matDatepicker]="toPicker" formControlName="to">
+            <mat-datepicker-toggle matIconSuffix [for]="toPicker"></mat-datepicker-toggle>
+            <mat-datepicker #toPicker></mat-datepicker>
           </mat-form-field>
-          <button mat-raised-button color="primary" (click)="load()">Run</button>
-          <button mat-stroked-button (click)="exportFile('pdf')">Export PDF</button>
-          <button mat-stroked-button (click)="exportFile('xlsx')">Export XLSX</button>
+          <button mat-raised-button color="primary" type="button" (click)="load()">Run</button>
+          <button mat-stroked-button type="button" (click)="exportFile('pdf')">Export PDF</button>
+          <button mat-stroked-button type="button" (click)="exportFile('xlsx')">Export XLSX</button>
         </form>
       </mat-card>
 
@@ -66,16 +70,24 @@ export class ReportComponent implements OnInit {
   private getParams(): Record<string, string> {
     const v = this.form.value;
     const p: Record<string, string> = { reportType: v.reportType };
-    if (v.from) p['from'] = v.from;
-    if (v.to) p['to'] = v.to;
+    if (v.from) p['from'] = this.formatDate(v.from);
+    if (v.to) p['to'] = this.formatDate(v.to);
     return p;
+  }
+
+  private formatDate(value: Date | string): string {
+    if (typeof value === 'string') return value;
+    const year = value.getFullYear();
+    const month = String(value.getMonth() + 1).padStart(2, '0');
+    const day = String(value.getDate()).padStart(2, '0');
+    return `${year}-${month}-${day}`;
   }
 
   load(): void {
     const { reportType, from, to } = this.form.value;
     const p: Record<string, string> = {};
-    if (from) p['from'] = from;
-    if (to) p['to'] = to;
+    if (from) p['from'] = this.formatDate(from);
+    if (to) p['to'] = this.formatDate(to);
 
     const reportFns: Record<string, (p: Record<string, string>) => any> = {
       'sales-summary': (params) => this.reportService.getSalesSummary(params),

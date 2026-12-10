@@ -65,6 +65,14 @@ const updateUserSchema = Joi.object({
   'object.min': 'At least one field must be provided for update',
 });
 
+const resetUserPasswordSchema = Joi.object({
+  password: Joi.string().min(8).max(128).required(),
+});
+
+const userIdParamsSchema = Joi.object({
+  id: Joi.string().pattern(/^[a-f\d]{24}$/i).required(),
+});
+
 /**
  * GET /api/v1/users (query params)
  * Validates pagination and filter query parameters.
@@ -76,4 +84,10 @@ const listUsersQuerySchema = Joi.object({
   isActive: Joi.boolean().optional(),
 });
 
-module.exports = { createUserSchema, updateUserSchema, listUsersQuerySchema };
+module.exports = {
+  createUserSchema,
+  updateUserSchema,
+  listUsersQuerySchema,
+  resetUserPasswordSchema,
+  userIdParamsSchema,
+};

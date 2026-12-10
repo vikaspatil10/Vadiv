@@ -16,6 +16,8 @@ const emitEvent = (event, payload) => {
   if (io) io.emit(event, payload);
 };
 
+const getTableId = (table) => (table?._id || table).toString();
+
 const populateAndReturn = (id) => orderRepo.findById(id);
 
 // ─── Create Order ─────────────────────────────────────────────────────────────
@@ -212,10 +214,11 @@ const updateOrderStatus = async (orderId, { status: newStatus, reason }, userId)
 
   // Side effects
   if (newStatus === 'cancelled') {
-    const activeOrders = await orderRepo.findActiveByTableId(order.tableId.toString());
+    const tableId = getTableId(order.tableId);
+    const activeOrders = await orderRepo.findActiveByTableId(tableId);
     if (activeOrders.length === 0) {
-      await tableRepo.updateStatus(order.tableId.toString(), 'available');
-      emitEvent('table:status_changed', { tableId: order.tableId.toString(), status: 'available' });
+      await tableRepo.updateStatus(tableId, 'available');
+      emitEvent('table:status_changed', { tableId, status: 'available' });
     }
   }
 
@@ -313,14 +316,15 @@ const cancelOrder = async (orderId, { reason }, userId, userRole) => {
   });
 
   // Free table if no other active orders (Req 10.5)
-  const activeOrders = await orderRepo.findActiveByTableId(order.tableId.toString());
+  const tableId = getTableId(order.tableId);
+  const activeOrders = await orderRepo.findActiveByTableId(tableId);
   if (activeOrders.length === 0) {
-    await tableRepo.updateStatus(order.tableId.toString(), 'available');
-    emitEvent('table:status_changed', { tableId: order.tableId.toString(), status: 'available' });
+    await tableRepo.updateStatus(tableId, 'available');
+    emitEvent('table:status_changed', { tableId, status: 'available' });
   }
 
   const populated = await populateAndReturn(orderId);
-  emitEvent('order:cancelled', { orderId, tableId: order.tableId.toString(), reason });
+  emitEvent('order:cancelled', { orderId, tableId, reason });
   return populated;
 };
 

@@ -22,6 +22,11 @@ const { errorResponse } = require('./utils/response');
 const createApp = () => {
   const app = express();
 
+  // Render sits behind one trusted proxy; trust it so rate limiting uses the client IP.
+  if (config.isProduction) {
+    app.set('trust proxy', 1);
+  }
+
   // ── Security headers ──────────────────────────────────────────────────────
   app.use(helmet());
 

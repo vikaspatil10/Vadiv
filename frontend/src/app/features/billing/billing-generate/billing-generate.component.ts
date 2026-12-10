@@ -1,8 +1,10 @@
-import { Component, OnInit, ChangeDetectionStrategy, ChangeDetectorRef } from '@angular/core';
+import { Component, OnInit, OnDestroy, ChangeDetectionStrategy, ChangeDetectorRef } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
 import { FormBuilder, FormGroup, Validators } from '@angular/forms';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { BillingService } from '../billing.service';
+import { AppSettingsService } from '../../../core/services/app-settings.service';
+import { Subscription } from 'rxjs';
 
 @Component({
   selector: 'app-billing-generate',
@@ -24,7 +26,7 @@ import { BillingService } from '../billing.service';
               <mat-select formControlName="discountType">
                 <mat-option value="none">No Discount</mat-option>
                 <mat-option value="percentage">Percentage (%)</mat-option>
-                <mat-option value="fixed">Fixed Amount (₹)</mat-option>
+                <mat-option value="fixed">Fixed Amount ({{ currencySymbol || 'currency units' }})</mat-option>
               </mat-select>
             </mat-form-field>
             <mat-form-field appearance="outline"
@@ -46,9 +48,14 @@ import { BillingService } from '../billing.service';
 
       <!-- Step 2: Bill exists — show full bill -->
       <ng-container *ngIf="!loading && bill">
+        <section class="print-area">
 
         <!-- Bill header -->
         <mat-card style="margin-bottom:16px">
+          <header class="invoice-brand">
+            <h1>{{ restaurantName }}</h1>
+            <p>Tax Invoice</p>
+          </header>
           <div style="display:flex;justify-content:space-between;align-items:flex-start">
             <div>
               <div style="font-size:20px;font-weight:700;color:#1a237e">{{ bill.invoiceNumber }}</div>
@@ -76,16 +83,16 @@ import { BillingService } from '../billing.service';
             </ng-container>
             <ng-container matColumnDef="price">
               <mat-header-cell *matHeaderCellDef>Unit Price</mat-header-cell>
-              <mat-cell *matCellDef="let r">₹{{ r.unitPrice }}</mat-cell>
+              <mat-cell *matCellDef="let r">{{ currencySymbol }}{{ r.unitPrice | number:'1.2-2' }}</mat-cell>
             </ng-container>
             <ng-container matColumnDef="gst">
               <mat-header-cell *matHeaderCellDef>GST</mat-header-cell>
-              <mat-cell *matCellDef="let r">₹{{ r.gstAmount | number:'1.2-2' }}</mat-cell>
+              <mat-cell *matCellDef="let r">{{ currencySymbol }}{{ r.gstAmount | number:'1.2-2' }}</mat-cell>
             </ng-container>
             <ng-container matColumnDef="total">
               <mat-header-cell *matHeaderCellDef>Total</mat-header-cell>
               <mat-cell *matCellDef="let r" style="font-weight:500">
-                ₹{{ (r.lineTotal + r.gstAmount) | number:'1.2-2' }}
+                {{ currencySymbol }}{{ (r.lineTotal + r.gstAmount) | number:'1.2-2' }}
               </mat-cell>
             </ng-container>
             <mat-header-row *matHeaderRowDef="['name','qty','price','gst','total']"></mat-header-row>
@@ -101,40 +108,40 @@ import { BillingService } from '../billing.service';
             <div>
               <div style="font-size:13px;font-weight:600;margin-bottom:8px;color:#666">GST Breakdown</div>
               <div *ngFor="let g of bill.gstBreakdown" style="font-size:13px;color:#666">
-                {{ g.rate * 100 }}% — ₹{{ g.gstAmount | number:'1.2-2' }}
+                {{ g.rate * 100 }}% — {{ currencySymbol }}{{ g.gstAmount | number:'1.2-2' }}
               </div>
             </div>
 
             <!-- Totals -->
             <div style="text-align:right;min-width:220px">
               <div style="font-size:13px;color:#666;margin-bottom:4px">
-                Subtotal: ₹{{ bill.subtotal | number:'1.2-2' }}
+                Subtotal: {{ currencySymbol }}{{ bill.subtotal | number:'1.2-2' }}
               </div>
               <div style="font-size:13px;color:#666;margin-bottom:4px">
-                GST: ₹{{ bill.totalGst | number:'1.2-2' }}
+                GST: {{ currencySymbol }}{{ bill.totalGst | number:'1.2-2' }}
               </div>
 
               <!-- Edit discount inline (unpaid only) -->
               <div *ngIf="bill.status === 'unpaid' && !editingDiscount"
                 style="font-size:13px;color:#e53935;margin-bottom:4px;display:flex;align-items:center;justify-content:flex-end;gap:8px">
                 <span *ngIf="bill.discountAmount > 0">
-                  Discount: -₹{{ bill.discountAmount | number:'1.2-2' }}
+                  Discount: -{{ currencySymbol }}{{ bill.discountAmount | number:'1.2-2' }}
                 </span>
-                <button mat-icon-button style="width:24px;height:24px;line-height:24px"
+                <button class="no-print" mat-icon-button style="width:24px;height:24px;line-height:24px"
                   (click)="startEditDiscount()" matTooltip="Edit discount">
                   <mat-icon style="font-size:16px;width:16px;height:16px">edit</mat-icon>
                 </button>
               </div>
 
               <!-- Discount edit form -->
-              <div *ngIf="editingDiscount" style="margin-bottom:8px">
+              <div class="no-print" *ngIf="editingDiscount" style="margin-bottom:8px">
                 <form [formGroup]="editDiscountForm" style="display:flex;gap:8px;align-items:center;justify-content:flex-end;flex-wrap:wrap">
                   <mat-form-field appearance="outline" style="width:130px">
                     <mat-label>Type</mat-label>
                     <mat-select formControlName="discountType">
                       <mat-option value="none">None</mat-option>
                       <mat-option value="percentage">%</mat-option>
-                      <mat-option value="fixed">₹ Fixed</mat-option>
+                      <mat-option value="fixed">{{ currencySymbol || 'Fixed amount' }}</mat-option>
                     </mat-select>
                   </mat-form-field>
                   <mat-form-field appearance="outline" style="width:90px"
@@ -150,14 +157,16 @@ import { BillingService } from '../billing.service';
               </div>
 
               <div style="font-size:22px;font-weight:700;color:#1a237e;border-top:2px solid #e0e0e0;padding-top:8px;margin-top:4px">
-                ₹{{ bill.grandTotal | number:'1.2-2' }}
+                {{ currencySymbol }}{{ bill.grandTotal | number:'1.2-2' }}
               </div>
             </div>
           </div>
         </mat-card>
+        <footer class="invoice-footer">{{ invoiceFooter }}</footer>
+        </section>
 
         <!-- Payment section (unpaid only) -->
-        <mat-card *ngIf="bill.status === 'unpaid'" style="margin-bottom:16px">
+        <mat-card class="no-print" *ngIf="bill.status === 'unpaid'" style="margin-bottom:16px">
           <mat-card-title style="font-size:15px;margin-bottom:12px">Collect Payment</mat-card-title>
           <form [formGroup]="payForm" (ngSubmit)="pay()"
             style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">
@@ -170,7 +179,7 @@ import { BillingService } from '../billing.service';
               </mat-select>
             </mat-form-field>
             <mat-form-field appearance="outline" style="width:160px">
-              <mat-label>Amount (₹)</mat-label>
+              <mat-label>Amount{{ currencySymbol ? ' (' + currencySymbol + ')' : '' }}</mat-label>
               <input matInput type="number" formControlName="amount">
             </mat-form-field>
             <button mat-raised-button color="primary" type="submit"
@@ -182,19 +191,19 @@ import { BillingService } from '../billing.service';
         </mat-card>
 
         <!-- Paid confirmation -->
-        <mat-card *ngIf="bill.status === 'paid'"
+        <mat-card class="no-print" *ngIf="bill.status === 'paid'"
           style="margin-bottom:16px;background:#e8f5e9;text-align:center;padding:24px">
           <mat-icon style="color:#2e7d32;font-size:48px;width:48px;height:48px">check_circle</mat-icon>
           <div style="color:#2e7d32;font-size:18px;font-weight:600;margin-top:8px">Payment Received</div>
           <div style="color:#555;font-size:13px;margin-top:4px">
             <span *ngFor="let tx of bill.transactions; let last = last">
-              {{ tx.method | titlecase }}: ₹{{ tx.amount }}{{ !last ? ' + ' : '' }}
+              {{ tx.method | titlecase }}: {{ currencySymbol }}{{ tx.amount }}{{ !last ? ' + ' : '' }}
             </span>
           </div>
         </mat-card>
 
         <!-- Actions -->
-        <div style="display:flex;gap:12px;flex-wrap:wrap">
+        <div class="no-print" style="display:flex;gap:12px;flex-wrap:wrap">
           <button mat-raised-button (click)="print()">
             <mat-icon>print</mat-icon> Print Receipt
           </button>
@@ -206,7 +215,7 @@ import { BillingService } from '../billing.service';
     </div>
   `,
 })
-export class BillingGenerateComponent implements OnInit {
+export class BillingGenerateComponent implements OnInit, OnDestroy {
   orderId = '';
   bill: any = null;
   loading = true;
@@ -214,10 +223,14 @@ export class BillingGenerateComponent implements OnInit {
   paying = false;
   editingDiscount = false;
   applyingDiscount = false;
+  restaurantName = 'Restaurant POS';
+  currencySymbol = '';
+  invoiceFooter = 'Thank you for dining with us!';
 
   discountForm!: FormGroup;
   payForm!: FormGroup;
   editDiscountForm!: FormGroup;
+  private settingsSub?: Subscription;
 
   constructor(
     private route: ActivatedRoute,
@@ -226,9 +239,15 @@ export class BillingGenerateComponent implements OnInit {
     private billingService: BillingService,
     private snack: MatSnackBar,
     private cdr: ChangeDetectorRef,
+    private appSettings: AppSettingsService,
   ) {}
 
   ngOnInit(): void {
+    this.applySettings(this.appSettings.snapshot);
+    this.settingsSub = this.appSettings.settings$.subscribe(settings => {
+      this.applySettings(settings);
+      this.cdr.markForCheck();
+    });
     this.orderId = this.route.snapshot.queryParamMap.get('orderId') || '';
 
     this.discountForm = this.fb.group({
@@ -344,4 +363,12 @@ export class BillingGenerateComponent implements OnInit {
   }
 
   print(): void { window.print(); }
+
+  ngOnDestroy(): void { this.settingsSub?.unsubscribe(); }
+
+  private applySettings(settings: { restaurantName: string; currencySymbol: string; invoiceFooter: string }): void {
+    this.restaurantName = settings.restaurantName;
+    this.currencySymbol = settings.currencySymbol ?? '';
+    this.invoiceFooter = settings.invoiceFooter;
+  }
 }

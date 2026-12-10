@@ -5,6 +5,7 @@ const {
   createUserHandler,
   getUserHandler,
   updateUserHandler,
+  resetUserPasswordHandler,
   deactivateUserHandler,
   deleteUserHandler,
 } = require('../controllers/user.controller');
@@ -12,10 +13,13 @@ const {
   createUserSchema,
   updateUserSchema,
   listUsersQuerySchema,
+  userIdParamsSchema,
+  resetUserPasswordSchema,
 } = require('../validators/user.validator');
 const validate = require('../middlewares/validate');
 const authenticate = require('../middlewares/authenticate');
 const authorize = require('../middlewares/authorize');
+const { passwordResetLimiter } = require('../middlewares/rateLimiter');
 
 const router = express.Router();
 
@@ -82,6 +86,16 @@ router.put(
   authorize('users:update'),
   validate(updateUserSchema),
   updateUserHandler
+);
+
+router.post(
+  '/:id/password-reset',
+  authenticate,
+  authorize('users:update'),
+  passwordResetLimiter,
+  validate(userIdParamsSchema, 'params'),
+  validate(resetUserPasswordSchema),
+  resetUserPasswordHandler
 );
 
 /**

@@ -25,7 +25,7 @@ interface CartItem {
   changeDetection: ChangeDetectionStrategy.OnPush,
   styles: [`
     /* ── Layout ── */
-    .pos-root { display:flex; flex-direction:column; height:calc(100vh - 64px); background:#f0f2f5; overflow:hidden; }
+    .pos-root { display:flex; flex-direction:column; height:calc(100dvh - 64px); min-height:420px; background:#f0f2f5; overflow:hidden; }
 
     /* ── Table Grid ── */
     .table-bar { background:#fff; border-bottom:2px solid #e0e0e0; padding:10px 16px; display:flex; gap:10px; flex-wrap:wrap; align-items:center; }
@@ -74,6 +74,43 @@ interface CartItem {
 
     /* ── No table selected ── */
     .no-table { flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center; color:#bbb; }
+
+    .mobile-cart-button { display:none; }
+    @media (min-width:761px) and (max-width:1050px) {
+      .pos-body { grid-template-columns:120px minmax(0,1fr) 280px; }
+      .menu-grid { grid-template-columns:repeat(auto-fill,minmax(125px,1fr)); }
+      .table-bar { padding:8px 10px; }
+      .table-chip { width:68px; height:64px; }
+    }
+    @media (max-width:760px) {
+      .pos-root { height:calc(100dvh - 56px); min-height:0; }
+      .table-bar { flex-wrap:nowrap; overflow-x:auto; overflow-y:hidden; padding:8px; gap:8px; min-height:78px; }
+      .table-bar > span:first-child { position:sticky; left:0; z-index:2; background:#fff; padding:8px 4px; }
+      .table-bar > div { flex:0 0 auto; }
+      .table-bar > div > div:last-child { flex-wrap:nowrap !important; }
+      .table-chip { width:62px; height:58px; border-width:1px; }
+      .table-chip .t-num { font-size:13px; }
+      .table-chip .t-sec { font-size:9px; }
+      .pos-body { display:flex; flex-direction:column; position:relative; min-height:0; }
+      .menu-area, .cart-panel { position:relative; inset:auto; width:100%; min-width:0; min-height:0; flex:1 1 auto; }
+      .mobile-hidden { display:none !important; }
+      .cat-sidebar { flex-direction:row; overflow-x:auto; overflow-y:hidden; flex:0 0 42px; }
+      .cat-sidebar > div:first-child { display:none; }
+      .cat-item { flex:0 0 auto; padding:10px 12px; border-left:0; border-bottom:3px solid transparent; white-space:nowrap; }
+      .cat-item.active { border-left-color:transparent; border-bottom-color:#ffab40; }
+      .menu-area { flex-direction:column; }
+      .menu-toolbar { gap:6px; padding:7px; }
+      .menu-toolbar mat-form-field { width:min(42vw, 190px) !important; }
+      .menu-toolbar button { min-width:42px; padding:0 8px; }
+      .mobile-cart-button { display:inline-flex; margin-left:auto; }
+      .menu-grid { grid-template-columns:repeat(2,minmax(0,1fr)); gap:7px; padding:8px; }
+      .item-card { min-width:0; padding:9px; }
+      .cart-panel { border-left:0; }
+      .cart-row { gap:8px; padding:9px 6px; }
+      .qty-btn { width:36px; height:36px; font-size:19px; }
+      .cart-footer { padding:12px; padding-bottom:max(12px, env(safe-area-inset-bottom)); }
+      .cart-header { min-height:48px; }
+    }
   `],
   template: `
     <div class="pos-root">
@@ -115,7 +152,7 @@ interface CartItem {
         </div>
 
         <!-- Menu Grid -->
-        <div class="menu-area">
+        <div class="menu-area" [class.mobile-hidden]="mobileView === 'cart'">
           <div class="menu-toolbar">
             <mat-form-field appearance="outline" style="width:200px;margin:0" subscriptSizing="dynamic">
               <mat-label>Search…</mat-label>
@@ -131,6 +168,9 @@ interface CartItem {
             </button>
             <span class="spacer"></span>
             <span style="font-size:12px;color:#999">{{ filteredItems.length }} items</span>
+            <button *ngIf="selectedTable" class="mobile-cart-button" mat-raised-button color="primary" (click)="mobileView = 'cart'">
+              <mat-icon>shopping_cart</mat-icon> Cart {{ cart.length ? '(' + cart.length + ')' : '' }}
+            </button>
           </div>
 
           <div class="menu-grid">
@@ -152,7 +192,7 @@ interface CartItem {
         </div>
 
         <!-- Cart Panel -->
-        <div class="cart-panel">
+        <div class="cart-panel" [class.mobile-hidden]="mobileView === 'menu'">
           <!-- No table selected -->
           <div *ngIf="!selectedTable" class="no-table" style="flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;color:#bbb;padding:32px;text-align:center">
             <mat-icon style="font-size:56px;width:56px;height:56px;margin-bottom:12px">table_restaurant</mat-icon>
@@ -166,6 +206,9 @@ interface CartItem {
               <span>Table {{ selectedTable.tableNumber }}</span>
               <div style="display:flex;align-items:center;gap:4px">
                 <span style="font-size:11px;opacity:0.8">{{ selectedTable.section }}</span>
+                <button class="mobile-cart-button" mat-icon-button style="color:#fff" (click)="mobileView = 'menu'" aria-label="Back to menu">
+                  <mat-icon>restaurant_menu</mat-icon>
+                </button>
                 <button mat-icon-button style="color:#fff;width:28px;height:28px" (click)="clearCart()" matTooltip="Clear">
                   <mat-icon style="font-size:18px">delete_sweep</mat-icon>
                 </button>
@@ -241,6 +284,7 @@ export class OrderEntryComponent implements OnInit, OnDestroy {
   searchQ = '';
   foodF = '';
   placing = false;
+  mobileView: 'menu' | 'cart' = 'menu';
 
   private subs: Subscription[] = [];
 
@@ -292,6 +336,27 @@ export class OrderEntryComponent implements OnInit, OnDestroy {
           this.cdr.markForCheck();
         }
       }),
+      this.socketService.onOrderStatusChanged().subscribe(({ orderId, status }) => {
+        if (this.activeOrder?._id === orderId) {
+          this.activeOrder = { ...this.activeOrder, status };
+          this.cdr.markForCheck();
+        }
+      }),
+      this.socketService.onOrderUpdated().subscribe(({ orderId, changes }) => {
+        if (this.activeOrder?._id === orderId) {
+          this.activeOrder = { ...this.activeOrder, ...(changes as any) };
+          this.cdr.markForCheck();
+        }
+      }),
+      this.socketService.onOrderCancelled().subscribe(({ orderId }) => {
+        if (this.activeOrder?._id === orderId) {
+          this.activeOrder = { ...this.activeOrder, status: 'cancelled' };
+          this.cdr.markForCheck();
+        }
+      }),
+      this.socketService.connected.subscribe(connected => {
+        if (connected && this.selectedTable) this.refreshActiveOrder(this.selectedTable);
+      }),
       // Polling fallback — refresh tables every 15s (covers when Socket.IO is unavailable)
       interval(15000).subscribe(() => this.loadTables()),
     );
@@ -342,11 +407,16 @@ export class OrderEntryComponent implements OnInit, OnDestroy {
     this.cdr.markForCheck();
 
     // Find active order for this table (best-effort — may not work for all roles)
+    this.refreshActiveOrder(table);
+  }
+
+  private refreshActiveOrder(table: any): void {
     this.orderService.getOrders({ tableId: table._id, pageSize: '10' } as any).subscribe({
       next: r => {
         const orders: any[] = (r.data as any) || [];
+        if (this.selectedTable?._id !== table._id) return;
         this.activeOrder = orders.find((o: any) =>
-          ['pending', 'accepted'].includes(o.status)
+          ['pending', 'accepted', 'preparing', 'ready', 'served'].includes(o.status)
         ) || null;
         this.cdr.markForCheck();
       },

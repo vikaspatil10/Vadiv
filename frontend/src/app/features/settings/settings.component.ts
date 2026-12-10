@@ -2,6 +2,7 @@ import { Component, OnInit, ChangeDetectionStrategy, ChangeDetectorRef } from '@
 import { FormBuilder, FormGroup, Validators } from '@angular/forms';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { SettingsService, Setting } from './settings.service';
+import { AppSettingsService } from '../../core/services/app-settings.service';
 
 @Component({
   selector: 'app-settings',
@@ -123,6 +124,7 @@ export class SettingsComponent implements OnInit {
 
   constructor(
     private settingsService: SettingsService,
+    private appSettings: AppSettingsService,
     private fb: FormBuilder,
     private snack: MatSnackBar,
     private cdr: ChangeDetectorRef,
@@ -131,7 +133,7 @@ export class SettingsComponent implements OnInit {
   ngOnInit(): void {
     this.infoForm = this.fb.group({
       restaurantName: ['', Validators.required],
-      currencySymbol: ['₹'],
+      currencySymbol: [''],
       invoiceFooter: [''],
     });
     this.billingForm = this.fb.group({
@@ -150,7 +152,7 @@ export class SettingsComponent implements OnInit {
 
         this.infoForm.patchValue({
           restaurantName: get('restaurantName') || '',
-          currencySymbol: get('currencySymbol') || '₹',
+          currencySymbol: get('currencySymbol') ?? '',
           invoiceFooter: get('invoiceFooter') || '',
         });
         this.billingForm.patchValue({
@@ -177,6 +179,7 @@ export class SettingsComponent implements OnInit {
     ]).then(() => {
       this.saving = false;
       this.snack.open('✅ Restaurant info saved', 'OK', { duration: 2500 });
+      this.appSettings.reload();
       this.load();
     }).catch(err => {
       this.saving = false;

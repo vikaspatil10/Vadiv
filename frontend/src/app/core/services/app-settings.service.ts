@@ -13,7 +13,7 @@ export interface AppSettings {
 
 const DEFAULTS: AppSettings = {
   restaurantName: 'Restaurant POS',
-  currencySymbol: '₹',
+  currencySymbol: '',
   invoiceFooter: 'Thank you for dining with us!',
   maxDiscountPercentage: 20,
   gstSlabs: [0, 0.05, 0.12, 0.18],
@@ -42,7 +42,7 @@ export class AppSettingsService {
         };
         this.subject.next({
           restaurantName: get('restaurantName', DEFAULTS.restaurantName),
-          currencySymbol: get('currencySymbol', DEFAULTS.currencySymbol),
+          currencySymbol: get('currencySymbol', DEFAULTS.currencySymbol) ?? '',
           invoiceFooter: get('invoiceFooter', DEFAULTS.invoiceFooter),
           maxDiscountPercentage: get('maxDiscountPercentage', DEFAULTS.maxDiscountPercentage),
           gstSlabs: get('gstSlabs', DEFAULTS.gstSlabs),

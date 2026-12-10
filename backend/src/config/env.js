@@ -54,7 +54,12 @@ const config = Object.freeze({
     refreshExpiry: envVars.JWT_REFRESH_EXPIRY,
   },
   redis: { url: envVars.REDIS_URL },
-  cors: { allowedOrigins: envVars.ALLOWED_ORIGINS.split(',').map((origin) => origin.trim()).filter(Boolean) },
+  cors: {
+    allowedOrigins: [...new Set([
+      ...envVars.ALLOWED_ORIGINS.split(',').map((origin) => origin.trim()).filter(Boolean),
+      'https://vampune.vercel.app',
+    ])],
+  },
   upload: { dir: envVars.UPLOAD_DIR, maxFileSize: envVars.MAX_FILE_SIZE },
   billing: { maxDiscountPct: envVars.MAX_DISCOUNT_PCT },
   logging: { level: envVars.LOG_LEVEL, dir: envVars.LOG_DIR },
