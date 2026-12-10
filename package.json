@@ -1,0 +1,9 @@
+{
+  "name": "restaurant-management",
+  "private": true,
+  "scripts": {
+    "backend": "npm --prefix backend start",
+    "backend:dev": "npm --prefix backend run dev",
+    "backend:test": "npm --prefix backend test"
+  }
+}

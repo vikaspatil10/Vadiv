@@ -1,0 +1,45 @@
+'use strict';
+const Joi = require('joi');
+require('dotenv').config();
+
+const envSchema = Joi.object({
+  PORT: Joi.number().default(3000),
+  NODE_ENV: Joi.string().valid('development', 'production', 'test').default('development'),
+  DB_URI: Joi.string().optional().allow('').default('mongodb://127.0.0.1:27017/vadhiv'),
+  JWT_ACCESS_SECRET: Joi.string().min(32).required(),
+  JWT_REFRESH_SECRET: Joi.string().min(32).required(),
+  JWT_ACCESS_EXPIRY: Joi.string().default('15m'),
+  JWT_REFRESH_EXPIRY: Joi.string().default('7d'),
+  REDIS_URL: Joi.string().default('redis://localhost:6379'),
+  ALLOWED_ORIGINS: Joi.string().default('http://localhost:4200'),
+  UPLOAD_DIR: Joi.string().default('uploads'),
+  MAX_FILE_SIZE: Joi.number().default(5242880),
+  MAX_DISCOUNT_PCT: Joi.number().min(0).max(100).default(50),
+  LOG_LEVEL: Joi.string().default('info'),
+  LOG_DIR: Joi.string().default('logs'),
+}).unknown(true);
+
+const { error, value: envVars } = envSchema.validate(process.env);
+if (error) {
+  throw new Error(`Config validation error: ${error.message}`);
+}
+
+const config = Object.freeze({
+  port: envVars.PORT,
+  nodeEnv: envVars.NODE_ENV,
+  isProduction: envVars.NODE_ENV === 'production',
+  db: { uri: envVars.DB_URI },
+  jwt: {
+    accessSecret: envVars.JWT_ACCESS_SECRET,
+    refreshSecret: envVars.JWT_REFRESH_SECRET,
+    accessExpiry: envVars.JWT_ACCESS_EXPIRY,
+    refreshExpiry: envVars.JWT_REFRESH_EXPIRY,
+  },
+  redis: { url: envVars.REDIS_URL },
+  cors: { allowedOrigins: envVars.ALLOWED_ORIGINS.split(',').map((origin) => origin.trim()).filter(Boolean) },
+  upload: { dir: envVars.UPLOAD_DIR, maxFileSize: envVars.MAX_FILE_SIZE },
+  billing: { maxDiscountPct: envVars.MAX_DISCOUNT_PCT },
+  logging: { level: envVars.LOG_LEVEL, dir: envVars.LOG_DIR },
+});
+
+module.exports = config;

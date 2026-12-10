@@ -1,0 +1,57 @@
+'use strict';
+const Joi = require('joi');
+
+const orderItemSchema = Joi.object({
+  menuItemId: Joi.string().pattern(/^[a-f\d]{24}$/i).required(),
+  quantity: Joi.number().integer().min(1).required(),
+  specialInstructions: Joi.string().max(200).optional().allow(''),
+});
+
+const createOrderSchema = Joi.object({
+  tableId: Joi.string().pattern(/^[a-f\d]{24}$/i).required(),
+  items: Joi.array().items(orderItemSchema).min(1).required(),
+  idempotencyKey: Joi.string().optional(),
+});
+
+const addItemsSchema = Joi.object({
+  items: Joi.array().items(orderItemSchema).min(1).required(),
+});
+
+const updateItemSchema = Joi.object({
+  quantity: Joi.number().integer().min(1).required(),
+});
+
+const updateStatusSchema = Joi.object({
+  status: Joi.string()
+    .valid('accepted', 'preparing', 'ready', 'served', 'completed', 'cancelled')
+    .required(),
+  reason: Joi.string().optional().allow(''),
+});
+
+const splitOrderSchema = Joi.object({
+  itemIds: Joi.array().items(Joi.string().pattern(/^[a-f\d]{24}$/i)).min(1).required(),
+});
+
+const cancelOrderSchema = Joi.object({
+  reason: Joi.string().min(1).required(),
+});
+
+const listOrdersQuerySchema = Joi.object({
+  page: Joi.number().integer().min(1).optional().default(1),
+  pageSize: Joi.number().integer().min(1).max(100).optional().default(20),
+  tableId: Joi.string().pattern(/^[a-f\d]{24}$/i).optional(),
+  status: Joi.string().valid('pending','accepted','preparing','ready','served','completed','cancelled').optional(),
+  waiterId: Joi.string().pattern(/^[a-f\d]{24}$/i).optional(),
+  from: Joi.string().isoDate().optional(),
+  to: Joi.string().isoDate().optional(),
+});
+
+module.exports = {
+  createOrderSchema,
+  addItemsSchema,
+  updateItemSchema,
+  updateStatusSchema,
+  splitOrderSchema,
+  cancelOrderSchema,
+  listOrdersQuerySchema,
+};

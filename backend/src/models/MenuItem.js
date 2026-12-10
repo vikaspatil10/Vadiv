@@ -1,0 +1,44 @@
+'use strict';
+const mongoose = require('mongoose');
+
+const menuItemSchema = new mongoose.Schema(
+  {
+    name: { type: String, required: [true, 'Item name is required'], trim: true },
+    description: { type: String, trim: true },
+    categoryId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'MenuCategory',
+      required: [true, 'Category is required'],
+    },
+    price: {
+      type: Number,
+      required: [true, 'Price is required'],
+      min: [0, 'Price cannot be negative'],
+    },
+    foodType: {
+      type: String,
+      enum: ['veg', 'non-veg', 'vegan'],
+      required: [true, 'Food type is required'],
+    },
+    available: { type: Boolean, default: true },
+    imageUrl: { type: String },
+    gstRate: {
+      type: Number,
+      required: [true, 'GST rate is required'],
+      min: [0, 'GST rate cannot be negative'],
+      max: [1, 'GST rate cannot exceed 1 (100%)'],
+    },
+    isDeleted: { type: Boolean, default: false },
+    deletedAt: { type: Date },
+    createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+    updatedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+  },
+  { timestamps: true }
+);
+
+menuItemSchema.index({ categoryId: 1 });
+menuItemSchema.index({ available: 1, isDeleted: 1 });
+menuItemSchema.index({ name: 'text', description: 'text' });
+
+const MenuItem = mongoose.model('MenuItem', menuItemSchema);
+module.exports = MenuItem;
