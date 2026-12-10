@@ -4,7 +4,7 @@ type RuntimeConfig = {
 };
 
 const runtimeConfig = (window as Window & { __APP_CONFIG__?: RuntimeConfig }).__APP_CONFIG__ || {};
-const apiUrl = (runtimeConfig.apiUrl || '/api/v1').replace(/\/$/, '');
+const apiUrl ='https://vadiv.onrender.com/api/v1';
 
 export const environment = {
   production: true,
