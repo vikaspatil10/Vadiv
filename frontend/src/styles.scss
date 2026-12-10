@@ -1,0 +1,40 @@
+@use '@angular/material' as mat;
+
+@include mat.core();
+
+$primary: mat.define-palette(mat.$indigo-palette);
+$accent: mat.define-palette(mat.$amber-palette, A200, A100, A400);
+$warn: mat.define-palette(mat.$red-palette);
+
+$theme: mat.define-light-theme((
+  color: (primary: $primary, accent: $accent, warn: $warn),
+  typography: mat.define-typography-config(),
+  density: 0,
+));
+
+@include mat.all-component-themes($theme);
+
+html, body { height: 100%; }
+body { margin: 0; font-family: Roboto, "Helvetica Neue", sans-serif; }
+
+.spacer { flex: 1 1 auto; }
+
+.status-badge {
+  padding: 4px 10px;
+  border-radius: 12px;
+  font-size: 12px;
+  font-weight: 500;
+  text-transform: uppercase;
+
+  &.pending   { background: #fff3e0; color: #e65100; }
+  &.accepted  { background: #e3f2fd; color: #1565c0; }
+  &.preparing { background: #fce4ec; color: #880e4f; }
+  &.ready     { background: #e8f5e9; color: #1b5e20; }
+  &.served    { background: #f3e5f5; color: #4a148c; }
+  &.completed { background: #e0f2f1; color: #004d40; }
+  &.cancelled { background: #fafafa; color: #616161; }
+  &.available { background: #e8f5e9; color: #1b5e20; }
+  &.occupied  { background: #fff3e0; color: #e65100; }
+  &.billing   { background: #e3f2fd; color: #1565c0; }
+  &.reserved  { background: #f3e5f5; color: #4a148c; }
+}

@@ -1,0 +1,16 @@
+import { Injectable } from '@angular/core';
+import { HttpClient } from '@angular/common/http';
+import { Observable } from 'rxjs';
+import { environment } from '../../../environments/environment';
+import { ApiResponse } from '../../core/models/api.model';
+
+@Injectable({ providedIn: 'root' })
+export class DashboardService {
+  private url = `${environment.apiUrl}/dashboard`;
+  constructor(private http: HttpClient) {}
+
+  getSummary(): Observable<ApiResponse<unknown>> { return this.http.get<ApiResponse<unknown>>(`${this.url}/summary`); }
+  getRevenueTrend(): Observable<ApiResponse<unknown[]>> { return this.http.get<ApiResponse<unknown[]>>(`${this.url}/revenue-trend`); }
+  getWaiterPerformance(): Observable<ApiResponse<unknown[]>> { return this.http.get<ApiResponse<unknown[]>>(`${this.url}/waiter-performance`); }
+  getKitchenEfficiency(): Observable<ApiResponse<unknown[]>> { return this.http.get<ApiResponse<unknown[]>>(`${this.url}/kitchen-efficiency`); }
+}

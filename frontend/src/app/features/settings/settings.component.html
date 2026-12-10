@@ -1,0 +1,20 @@
+<div class="settings-container" *ngIf="settingsForm">
+  <h2>Restaurant Settings</h2>
+  <form [formGroup]="settingsForm" (ngSubmit)="save()">
+    <mat-form-field appearance="fill">
+      <mat-label>Restaurant Name</mat-label>
+      <input matInput formControlName="restaurantName">
+    </mat-form-field>
+    <mat-form-field appearance="fill">
+      <mat-label>Address</mat-label>
+      <input matInput formControlName="address">
+    </mat-form-field>
+    <mat-form-field appearance="fill">
+      <mat-label>Phone</mat-label>
+      <input matInput formControlName="phone">
+    </mat-form-field>
+    <!-- Add more fields as needed -->
+    <button mat-raised-button color="primary" type="submit" [disabled]="loading">Save</button>
+    <span *ngIf="message" style="margin-left:16px">{{ message }}</span>
+  </form>
+</div>

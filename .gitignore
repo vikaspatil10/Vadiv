@@ -4,5 +4,6 @@ dist/
 *.log
 logs/
 uploads/
+/frontend/.angular/
 .DS_Store
 coverage/
