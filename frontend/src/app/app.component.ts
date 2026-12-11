@@ -14,11 +14,11 @@ import { SocketService } from './core/services/socket.service';
     </ng-container>
 
     <ng-template #appShell>
-      <mat-sidenav-container class="app-shell">
+      <mat-sidenav-container class="app-shell" style="background-color:#e5ff9091">
         <!-- Sidebar -->
         <mat-sidenav #sideNav [mode]="isMobile ? 'over' : 'side'" [opened]="!isMobile || mobileNavOpen"
           (closedStart)="mobileNavOpen = false" class="app-sidebar">
-          <div style="padding:16px;color:#fff;border-bottom:1px solid rgba(255,255,255,0.15)">
+          <div style="padding:14px;color:#fff;border-bottom:1px solid rgba(255,255,255,0.15)">
             <div style="font-size:16px;font-weight:700">{{ settings.restaurantName }}</div>
             <div style="font-size:11px;opacity:0.6;margin-top:2px">Restaurant POS</div>
           </div>
@@ -96,7 +96,7 @@ import { SocketService } from './core/services/socket.service';
         <!-- Main content -->
         <mat-sidenav-content>
           <!-- Top bar -->
-          <mat-toolbar color="primary" style="position:sticky;top:0;z-index:100">
+          <mat-toolbar color="primary" style="position:sticky;top:0;z-index:100;background: #6a4101;">
             <button *ngIf="isMobile" mat-icon-button aria-label="Open navigation" (click)="toggleMobileNav()">
               <mat-icon>menu</mat-icon>
             </button>
@@ -113,7 +113,7 @@ import { SocketService } from './core/services/socket.service';
     .active-nav { background: rgba(255,255,255,0.15) !important; border-left: 3px solid #fff; }
     mat-nav-list a { border-radius: 0 !important; }
     .app-shell { height: 100dvh; }
-    .app-sidebar { width: 220px; background: #1a237e; }
+    .app-sidebar { width: 220px; background: #6a4101; }
     .user-label { font-size: 13px; opacity: 0.8; }
     @media (max-width: 600px) {
       .app-sidebar { width: min(280px, 82vw); }

@@ -29,7 +29,7 @@ interface CartItem {
 
     /* ── Table Grid ── */
     .table-bar { background:#fff; border-bottom:2px solid #e0e0e0; padding:10px 16px; display:flex; gap:10px; flex-wrap:wrap; align-items:center; }
-    .table-chip { display:flex; flex-direction:column; align-items:center; justify-content:center; width:80px; height:72px; border-radius:8px; cursor:pointer; border:2px solid transparent; transition:all 0.15s; font-size:12px; font-weight:600; position:relative; }
+    .table-chip { display:flex; flex-direction:column; align-items:center; justify-content:center; width:80px; height:72px; border-radius:8px; cursor:pointer; border:2px solid transparent; transition:all 0.15s; font-size:12px; font-weight:500; position:relative; }
     .table-chip.available { background:#e8f5e9; color:#2e7d32; border-color:#a5d6a7; }
     .table-chip.occupied  { background:#fff3e0; color:#e65100; border-color:#ffcc80; }
     .table-chip.billing   { background:#e3f2fd; color:#1565c0; border-color:#90caf9; }
@@ -43,10 +43,10 @@ interface CartItem {
     .pos-body { display:grid; grid-template-columns:160px 1fr 320px; flex:1; overflow:hidden; }
 
     /* ── Category Sidebar ── */
-    .cat-sidebar { background:#1a237e; overflow-y:auto; display:flex; flex-direction:column; }
-    .cat-item { padding:12px 14px; color:rgba(255,255,255,0.65); cursor:pointer; font-size:12px; border-left:3px solid transparent; }
+    .cat-sidebar { background:#6a4101; overflow-y:auto; display:flex; flex-direction:column; }
+    .cat-item { padding:12px 14px; color:rgba(255,255,255,0.65); cursor:pointer; font-size:13px; border-left:3px solid transparent; }
     .cat-item:hover { background:rgba(255,255,255,0.1); color:#fff; }
-    .cat-item.active { background:rgba(255,255,255,0.15); color:#fff; border-left-color:#ffab40; font-weight:600; }
+    .cat-item.active { background:rgba(255,255,255,0.15); color:#fff; border-left-color:#ffab40; font-weight:500; }
     .cat-count { font-size:10px; opacity:0.5; margin-left:4px; }
 
     /* ── Menu Grid ── */
@@ -61,7 +61,7 @@ interface CartItem {
 
     /* ── Cart ── */
     .cart-panel { background:#fff; display:flex; flex-direction:column; border-left:1px solid #e0e0e0; }
-    .cart-header { padding:10px 14px; background:#1a237e; color:#fff; font-weight:600; font-size:14px; display:flex; justify-content:space-between; align-items:center; }
+    .cart-header { padding:10px 14px; background:#6a4101; color:#fff; font-weight:500; font-size:14px; display:flex; justify-content:space-between; align-items:center; }
     .order-info { padding:8px 12px; background:#f9f9f9; border-bottom:1px solid #eee; font-size:12px; color:#555; }
     .cart-items { flex:1; overflow-y:auto; padding:6px; }
     .cart-row { display:flex; align-items:center; padding:7px 6px; border-radius:6px; margin-bottom:4px; background:#f9f9f9; gap:6px; }
@@ -117,7 +117,7 @@ interface CartItem {
 
       <!-- ── Table Bar ── -->
       <div class="table-bar">
-        <span style="font-size:12px;font-weight:600;color:#666;margin-right:4px">TABLES</span>
+        <span style="font-size:12px;font-weight:500;color:#666;margin-right:4px">TABLES</span>
         <div *ngFor="let section of tableSections">
           <div style="font-size:10px;color:#999;text-transform:uppercase;letter-spacing:1px;margin-bottom:4px">{{ section.name }}</div>
           <div style="display:flex;gap:8px;flex-wrap:wrap">
@@ -141,7 +141,7 @@ interface CartItem {
 
         <!-- Category Sidebar -->
         <div class="cat-sidebar">
-          <div style="padding:10px 14px;color:rgba(255,255,255,0.4);font-size:10px;text-transform:uppercase;letter-spacing:1px">Menu</div>
+          <div style="padding:10px 14px;color:rgba(255,255,255,0.4);font-size:14px;text-transform:uppercase;letter-spacing:1px">Menu</div>
           <div class="cat-item" [class.active]="selectedCatId===''" (click)="selectCat('')">
             All Items <span class="cat-count">({{ allItems.length }})</span>
           </div>
@@ -181,7 +181,7 @@ interface CartItem {
                 <span class="food-dot" [class.veg]="item.foodType==='veg'" [class.non-veg]="item.foodType==='non-veg'" [class.vegan]="item.foodType==='vegan'"></span>
                 <span style="font-size:10px;color:#aaa;text-transform:capitalize">{{ item.foodType }}</span>
               </div>
-              <div style="font-size:12px;font-weight:600;line-height:1.3;margin-bottom:5px;color:#212121">{{ item.name }}</div>
+              <div style="font-size:12px;font-weight:500;line-height:1.3;margin-bottom:5px;color:#212121">{{ item.name }}</div>
               <div style="font-size:14px;font-weight:700;color:#1a237e">₹{{ item.price }}</div>
             </div>
             <div *ngIf="filteredItems.length===0" style="grid-column:1/-1;text-align:center;padding:40px;color:#bbb">
@@ -232,7 +232,7 @@ interface CartItem {
 
               <div *ngFor="let item of cart; let i=index" class="cart-row">
                 <div style="flex:1;min-width:0">
-                  <div style="font-size:12px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{ item.name }}</div>
+                  <div style="font-size:12px;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{ item.name }}</div>
                   <div style="font-size:11px;color:#888">₹{{ item.price }} × {{ item.quantity }}</div>
                   <input *ngIf="item.showNote" [(ngModel)]="item.specialInstructions"
                     placeholder="Note…"
@@ -255,7 +255,7 @@ interface CartItem {
               <div class="total-line"><span>GST</span><span>₹{{ totalGst | number:'1.2-2' }}</span></div>
               <div class="grand-line"><span>Total</span><span>₹{{ grandTotal | number:'1.2-2' }}</span></div>
               <button mat-raised-button color="primary"
-                style="width:100%;height:44px;font-size:14px;font-weight:600;letter-spacing:0.5px"
+                style="width:100%;height:44px;font-size:14px;font-weight:500;letter-spacing:0.5px"
                 [disabled]="cart.length===0 || placing"
                 (click)="placeOrder()">
                 <mat-icon>{{ activeOrder ? 'add_circle' : 'send' }}</mat-icon>

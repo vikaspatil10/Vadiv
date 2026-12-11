@@ -9,28 +9,7 @@ import { ConfirmDialogComponent } from '../../../shared/components/confirm-dialo
 @Component({
   selector: 'app-table-list',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  template: `
-    <div style="padding:24px">
-      <div style="display:flex;align-items:center;margin-bottom:16px">
-        <h2 style="margin:0">Tables</h2>
-        <span class="spacer"></span>
-        <button mat-raised-button color="primary" (click)="openForm()">
-          <mat-icon>add</mat-icon> Add Table
-        </button>
-      </div>
-      <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:16px">
-        <mat-card *ngFor="let table of tables" style="cursor:pointer">
-          <mat-card-title>Table {{ table.tableNumber }}</mat-card-title>
-          <mat-card-subtitle>{{ table.section }} · {{ table.capacity }} seats</mat-card-subtitle>
-          <app-status-badge [status]="table.status"></app-status-badge>
-          <mat-card-actions>
-            <button mat-icon-button (click)="openForm(table)"><mat-icon>edit</mat-icon></button>
-            <button mat-icon-button color="warn" (click)="deleteTable(table)"><mat-icon>delete</mat-icon></button>
-          </mat-card-actions>
-        </mat-card>
-      </div>
-    </div>
-  `,
+  templateUrl:'./tablelist.html',
 })
 export class TableListComponent implements OnInit, OnDestroy {
   tables: any[] = [];

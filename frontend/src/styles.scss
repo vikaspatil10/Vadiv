@@ -68,3 +68,82 @@ body { margin: 0; font-family: Roboto, "Helvetica Neue", sans-serif; }
   .mat-mdc-card, mat-card { max-width: 100%; }
   .mat-mdc-form-field { max-width: 100%; }
 }
+
+
+
+// Custom css 
+.mdc-text-field--outlined .mat-mdc-form-field-infix, .mdc-text-field--no-label .mat-mdc-form-field-infix{
+  padding-top: 6px !important;
+  padding-bottom: 6px !important;
+}
+.mat-mdc-form-field-infix{
+  min-height: 36px !important;
+}
+.mat-mdc-form-field{
+  font-size: 14px;
+}
+
+.mat-mdc-text-field-wrapper.mdc-text-field--outlined .mdc-notched-outline--upgraded .mdc-floating-label--float-above{
+  --mat-mdc-form-field-label-transform: translateY(calc(calc(6.75px + 40px / 2) * -1)) scale(var(--mat-mdc-form-field-floating-label-scale, 0.75)) !important;
+    transform: var(--mat-mdc-form-field-label-transform) !important;
+}
+
+.mat-mdc-text-field-wrapper .mat-mdc-form-field-flex .mat-mdc-floating-label {
+    top: 17px !important;
+}
+.userlist .mat-mdc-form-field-subscript-wrapper{
+  display: none !important;
+}
+.reports{
+ 
+.mat-mdc-form-field-subscript-wrapper{
+  display: none !important;
+}
+.mat-mdc-icon-button.mat-mdc-button-base{
+  height:36px;
+  padding: 7px;
+}
+} 
+
+.cardactionstablelist{
+  &.mdc-card__actions{
+    justify-content: end;
+  }
+}
+
+.menulist{
+  .mat-mdc-form-field-subscript-wrapper{
+    display: none;
+  }
+}
+
+.menuform{
+  .mat-mdc-form-field-has-icon-prefix .mat-mdc-text-field-wrapper{
+    padding-left: 10px;
+  }
+  .mat-mdc-form-field-has-icon-suffix .mat-mdc-text-field-wrapper {
+    padding-right: 10px;
+}
+}
+.order-page{
+  .mat-mdc-form-field-subscript-wrapper{
+    display: none;
+  }
+  .mat-icon{
+    height: 14px;
+    width: 18px;
+  }
+}
+.mat-mdc-raised-button:not(:disabled) {
+   background-color: #6a4101 !important;
+    // --mat-toolbar-container-text-color: white;
+}
+
+.billgenerate{
+  .mat-mdc-form-field-subscript-wrapper{
+    display: none;
+  }
+  .mat-mdc-raised-button:not(:disabled){
+    color: #fff;
+  }
+}

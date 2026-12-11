@@ -1,0 +1,94 @@
+ <div class="order-page">
+      <!-- Filters -->
+      <div class="filter-row" style="display:flex;gap:12px;flex-wrap:wrap;margin-bottom:16px;align-items:center">
+        <mat-form-field class="status-filter" appearance="outline" style="width:160px">
+          <mat-label>Status</mat-label>
+          <mat-select [formControl]="statusFilter">
+            <mat-option value="">All</mat-option>
+            <mat-option value="pending">Pending</mat-option>
+            <mat-option value="accepted">Accepted</mat-option>
+            <mat-option value="preparing">Preparing</mat-option>
+            <mat-option value="ready">Ready</mat-option>
+            <mat-option value="served">Served</mat-option>
+            <mat-option value="completed">Completed</mat-option>
+            <mat-option value="cancelled">Cancelled</mat-option>
+          </mat-select>
+        </mat-form-field>
+        <span class="spacer"></span>
+        <button mat-raised-button color="primary" routerLink="/orders/new">
+          <mat-icon>add</mat-icon> New Order
+        </button>
+      </div>
+
+      <!-- Order cards grid -->
+      <div class="order-grid">
+        <mat-card *ngFor="let order of filteredOrders; trackBy: trackById"
+          [style.border-top]="'4px solid ' + statusColor(order.status)" style="padding: 12px;">
+          <!-- Header -->
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+            <span style="font-weight:700;font-size:14px">{{ order.orderNumber }}</span>
+            <span style="font-weight:700;font-size:14px;display: flex;align-items: center;"> <mat-icon style="font-size:14px;vertical-align:middle">table_restaurant</mat-icon>
+            <span>Table {{ order.tableId?.tableNumber || order.tableId }}</span></span>
+           
+          </div>
+         
+
+          <!-- Items (just names and quantities, no status) -->
+          <div style="background: #f9f9f9;border-radius: 4px;padding: 8px;margin-bottom: 8px;max-height: 120px;min-height: 120px;overflow-y: auto;">
+            <div *ngFor="let item of order.items" style="font-size:13px;padding:2px 0">
+              {{ item.quantity }}× {{ item.menuItemSnapshot?.name }}
+              <span *ngIf="item.specialInstructions" style="color:#999;font-size:11px"> — {{ item.specialInstructions }}</span>
+            </div>
+          </div>
+
+          <!-- Actions -->
+          <mat-card-actions class="order-actions" style="display:flex;gap:8px;flex-wrap:wrap;padding:0">
+            <!-- Status progression -->
+            <ng-container [ngSwitch]="order.status">
+              <button *ngSwitchCase="'pending'" mat-stroked-button color="primary"
+                (click)="updateStatus(order, 'accepted')">
+                <mat-icon>check</mat-icon> Accept
+              </button>
+              <button *ngSwitchCase="'accepted'" mat-stroked-button color="accent"
+                (click)="updateStatus(order, 'preparing')">
+                <mat-icon>restaurant</mat-icon> Preparing
+              </button>
+              <button *ngSwitchCase="'preparing'" mat-stroked-button color="accent"
+                (click)="updateStatus(order, 'ready')">
+                <mat-icon>done_all</mat-icon> Mark Ready
+              </button>
+              <button *ngSwitchCase="'ready'" mat-raised-button color="primary"
+                (click)="updateStatus(order, 'served')">
+                <mat-icon>room_service</mat-icon> Mark Served
+              </button>
+            </ng-container>
+
+            <!-- Cancel (waiter/admin on pending/accepted) -->
+            <button *ngIf="canCancel(order)" mat-stroked-button color="warn"
+              (click)="cancelOrder(order)">Cancel</button>
+
+            <!-- Generate/View bill (counter/admin) — always visible for active orders -->
+            <button *ngIf="(role === 'counter_staff' || role === 'admin') && order.status !== 'cancelled'"
+              mat-raised-button color="primary" (click)="generateBill(order)">
+              <mat-icon>receipt</mat-icon> Bill
+            </button>
+          </mat-card-actions>
+           <div style="font-size: 13px;color: #666;padding-top: 8px;display: flex;justify-content: space-between;border-top: 3px solid #d8d8d8;">
+            <app-status-badge [status]="order.status"></app-status-badge>
+            
+           <span> <mat-icon style="font-size:14px;vertical-align:middle">person</mat-icon>
+            {{ order.waiterId?.name || 'Waiter' }}
+            </span>
+            <span>
+            <mat-icon style="font-size:14px;vertical-align:middle">schedule</mat-icon>
+            {{ order.createdAt | date:'HH:mm' }}
+            </span>
+          </div>
+        </mat-card>
+      </div>
+
+      <div *ngIf="filteredOrders.length === 0" style="text-align:center;padding:48px;color:#999">
+        <mat-icon style="font-size:48px;width:48px;height:48px">receipt_long</mat-icon>
+        <p>No orders found</p>
+      </div>
+    </div>

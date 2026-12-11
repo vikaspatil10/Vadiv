@@ -1,20 +1,102 @@
-<div class="settings-container" *ngIf="settingsForm">
-  <h2>Restaurant Settings</h2>
-  <form [formGroup]="settingsForm" (ngSubmit)="save()">
-    <mat-form-field appearance="fill">
-      <mat-label>Restaurant Name</mat-label>
-      <input matInput formControlName="restaurantName">
-    </mat-form-field>
-    <mat-form-field appearance="fill">
-      <mat-label>Address</mat-label>
-      <input matInput formControlName="address">
-    </mat-form-field>
-    <mat-form-field appearance="fill">
-      <mat-label>Phone</mat-label>
-      <input matInput formControlName="phone">
-    </mat-form-field>
-    <!-- Add more fields as needed -->
-    <button mat-raised-button color="primary" type="submit" [disabled]="loading">Save</button>
-    <span *ngIf="message" style="margin-left:16px">{{ message }}</span>
-  </form>
-</div>
+ <div style="max-width:860px;margin:24px auto;padding:0 16px">
+      <h2 style="margin-bottom:24px;color:#1a237e">
+        <mat-icon style="vertical-align:middle;margin-right:8px">settings</mat-icon>
+        Restaurant Settings
+      </h2>
+
+      <app-loading-spinner *ngIf="loading"></app-loading-spinner>
+
+      <ng-container *ngIf="!loading">
+
+        <!-- Restaurant Info -->
+        <mat-card style="margin-bottom:20px; padding: 12px;">
+          <mat-card-title style="font-size:15px;margin-bottom:16px;display:flex;align-items:center;gap:8px">
+            <mat-icon>store</mat-icon> Restaurant Information
+          </mat-card-title>
+          <form [formGroup]="infoForm">
+            <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:flex-start">
+              <mat-form-field appearance="outline" style="flex:1;min-width:220px">
+                <mat-label>Restaurant Name</mat-label>
+                <input matInput formControlName="restaurantName">
+              </mat-form-field>
+              <mat-form-field appearance="outline" style="width:120px">
+                <mat-label>Currency</mat-label>
+                <input matInput formControlName="currencySymbol">
+              </mat-form-field>
+            </div>
+            <div style="display:flex;gap:12px;align-items:flex-start">
+              <mat-form-field appearance="outline" style="flex:1">
+                <mat-label>Invoice Footer Message</mat-label>
+                <textarea matInput formControlName="invoiceFooter" rows="2"></textarea>
+              </mat-form-field>
+            </div>
+            <div style="display:flex;gap:8px;margin-top:4px">
+              <button mat-raised-button color="primary" (click)="saveInfo()" [disabled]="saving">
+                <mat-icon>save</mat-icon> {{ saving ? 'Saving…' : 'Save Info' }}
+              </button>
+            </div>
+          </form>
+        </mat-card>
+
+        <!-- Billing & Tax -->
+        <mat-card style="margin-bottom:20px; padding: 12px;">
+          <mat-card-title style="font-size:15px;margin-bottom:16px;display:flex;align-items:center;gap:8px">
+            <mat-icon>payments</mat-icon> Billing & Tax
+          </mat-card-title>
+          <form [formGroup]="billingForm">
+            <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">
+              <mat-form-field appearance="outline" style="width:220px">
+                <mat-label>Max Discount Allowed (%)</mat-label>
+                <input matInput type="number" formControlName="maxDiscountPercentage" min="0" max="100">
+                <!-- <mat-hint>0–100. Applied as cap on all bills.</mat-hint> -->
+              </mat-form-field>
+              <button mat-raised-button color="primary" (click)="saveDiscount()" [disabled]="saving" style="margin-bottom:22px">
+                <mat-icon>save</mat-icon> Save
+              </button>
+            </div>
+          </form>
+
+          <div style="margin-top:8px">
+            <div style="font-size:13px;font-weight:600;color:#555;margin-bottom:8px">GST Slabs (configured per menu item)</div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap">
+              <span *ngFor="let slab of gstSlabs"
+                style="background:#e3f2fd;color:#1565c0;font-weight:700;padding:4px 12px;border-radius:16px;font-size:13px">
+                {{ slab * 100 }}%
+              </span>
+            </div>
+          </div>
+        </mat-card>
+
+        <!-- All Settings Table -->
+        <mat-card>
+          <mat-card-title style="font-size:15px;margin-bottom:16px;display:flex;align-items:center;gap:8px; padding: 12px;">
+            <mat-icon>tune</mat-icon> All Settings
+          </mat-card-title>
+          <mat-table [dataSource]="settings">
+            <ng-container matColumnDef="key">
+              <mat-header-cell *matHeaderCellDef style="font-weight:700;max-width:220px">Key</mat-header-cell>
+              <mat-cell *matCellDef="let s" style="font-family:monospace;font-size:12px;max-width:220px;color:#1565c0">
+                {{ s.key }}
+              </mat-cell>
+            </ng-container>
+            <ng-container matColumnDef="value">
+              <mat-header-cell *matHeaderCellDef style="font-weight:700">Value</mat-header-cell>
+              <mat-cell *matCellDef="let s" style="font-size:13px">{{ formatValue(s.value) }}</mat-cell>
+            </ng-container>
+            <ng-container matColumnDef="description">
+              <mat-header-cell *matHeaderCellDef style="font-weight:700">Description</mat-header-cell>
+              <mat-cell *matCellDef="let s" style="font-size:12px;color:#888">{{ s.description }}</mat-cell>
+            </ng-container>
+            <ng-container matColumnDef="updatedAt">
+              <mat-header-cell *matHeaderCellDef style="font-weight:700;max-width:140px">Last Updated</mat-header-cell>
+              <mat-cell *matCellDef="let s" style="font-size:11px;color:#aaa;max-width:140px">
+                {{ s.updatedAt | date:'short' }}
+              </mat-cell>
+            </ng-container>
+            <mat-header-row *matHeaderRowDef="cols"></mat-header-row>
+            <mat-row *matRowDef="let row; columns: cols"></mat-row>
+          </mat-table>
+        </mat-card>
+
+      </ng-container>
+    </div>
