@@ -14,6 +14,11 @@ let redisAvailable = false;
 const getRedisClient = () => {
   if (client) return client;
 
+  if (config.isProduction && config.redis.url === 'redis://localhost:6379') {
+    client = createNoOpClient();
+    return client;
+  }
+
   try {
     client = new Redis(config.redis.url, {
       lazyConnect: true,

@@ -10,11 +10,11 @@ const populateOrder = (query) =>
 
 const findById = (id, branchId) => {
   const filter = branchId ? { _id: id, branchId } : { _id: id };
-  return populateOrder(Order.findOne(filter));
+  return populateOrder(Order.findOne(filter)).lean();
 };
 
 const findByIdempotencyKey = (key, branchId) =>
-  Order.findOne(branchId ? { branchId, idempotencyKey: key } : { idempotencyKey: key });
+  Order.findOne(branchId ? { branchId, idempotencyKey: key } : { idempotencyKey: key }).lean();
 
 const create = (data) => Order.create(data);
 
@@ -27,7 +27,10 @@ const findAll = async ({ branchId, orderType, tableId, status, waiterId, from, t
   const filter = { branchId };
   if (orderType) filter.orderType = orderType;
   if (tableId) filter.tableId = tableId;
-  if (status) filter.status = status;
+  if (status) {
+    const statuses = String(status).split(',').map((s) => s.trim()).filter(Boolean);
+    filter.status = statuses.length > 1 ? { $in: statuses } : statuses[0];
+  }
   if (waiterId) filter.waiterId = waiterId;
   if (from || to) {
     filter.createdAt = {};
@@ -36,7 +39,7 @@ const findAll = async ({ branchId, orderType, tableId, status, waiterId, from, t
   }
 
   const [orders, total] = await Promise.all([
-    populateOrder(Order.find(filter).skip(skip).limit(pageSize).sort({ createdAt: -1 })),
+    populateOrder(Order.find(filter).skip(skip).limit(pageSize).sort({ createdAt: -1 })).lean(),
     Order.countDocuments(filter),
   ]);
 
@@ -49,13 +52,13 @@ const findActiveByTableId = (tableId, branchId) => {
     status: { $in: ['pending', 'accepted', 'preparing', 'ready', 'served'] },
   };
   if (branchId) filter.branchId = branchId;
-  return Order.find(filter);
+  return Order.find(filter).lean();
 };
 
 const findActiveOrders = (branchId) =>
   populateOrder(
     Order.find({ branchId, status: { $in: ['pending', 'accepted', 'preparing', 'ready', 'served'] } }).sort({ createdAt: 1 })
-  );
+  ).lean();
 
 module.exports = {
   findById,

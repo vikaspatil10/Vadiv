@@ -32,6 +32,8 @@ const connectDB = async () => {
   while (attempt < MAX_RETRIES) {
     try {
       await mongoose.connect(config.db.uri, {
+        maxPoolSize: 20,
+        minPoolSize: 2,
         serverSelectionTimeoutMS: 10000,
         socketTimeoutMS: 45000,
       });

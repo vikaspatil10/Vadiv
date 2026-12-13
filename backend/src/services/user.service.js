@@ -3,6 +3,7 @@ const bcrypt = require('bcryptjs');
 const userRepo = require('../repositories/user.repository');
 const branchRepo = require('../repositories/branch.repository');
 const Role = require('../models/Role');
+const authenticate = require('../middlewares/authenticate');
 const { NotFoundError, ConflictError, AuthorizationError, ValidationError } = require('../utils/errors');
 const { parsePagination } = require('../utils/pagination');
 
@@ -150,6 +151,7 @@ const updateUser = async (id, updates, actor) => {
     $set: { ...nextUpdates, updatedBy: actor.id },
   });
   if (!updated) throw new NotFoundError('User');
+  authenticate.invalidateAuthUser(id);
 
   return userRepo.findById(id);
 };
@@ -163,6 +165,7 @@ const deactivateUser = async (id, actor) => {
     $set: { isActive: false, updatedBy: actor.id },
   });
   if (!updated) throw new NotFoundError('User');
+  authenticate.invalidateAuthUser(id);
 
   return userRepo.findById(id);
 };
@@ -174,6 +177,7 @@ const softDeleteUser = async (id, actor) => {
 
   const deleted = await userRepo.softDelete(id, actor.id);
   if (!deleted) throw new NotFoundError('User');
+  authenticate.invalidateAuthUser(id);
 
   return deleted;
 };

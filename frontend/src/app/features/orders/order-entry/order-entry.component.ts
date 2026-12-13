@@ -208,7 +208,10 @@ export class OrderEntryComponent implements OnInit, OnDestroy {
         this.buildSections();
         this.cdr.markForCheck();
 
-        this.orderService.getOrders({ pageSize: '200' }, silent).subscribe({
+        this.orderService.getOrders(
+          { status: 'pending,accepted,preparing,ready,served', pageSize: '100' },
+          silent,
+        ).subscribe({
           next: or => {
             const orders: any[] = (or.data as any) || [];
             this.allTables.forEach(t => {

@@ -41,12 +41,20 @@ const cancelOrderSchema = Joi.object({
   reason: Joi.string().min(1).required(),
 });
 
+const ORDER_STATUS_LIST = ['pending', 'accepted', 'preparing', 'ready', 'served', 'completed', 'cancelled'];
+
 const listOrdersQuerySchema = Joi.object({
   page: Joi.number().integer().min(1).optional().default(1),
   pageSize: Joi.number().integer().min(1).max(100).optional().default(20),
   orderType: Joi.string().valid('dine_in', 'parcel').optional(),
   tableId: Joi.string().pattern(/^[a-f\d]{24}$/i).optional(),
-  status: Joi.string().valid('pending','accepted','preparing','ready','served','completed','cancelled').optional(),
+  status: Joi.string().custom((value, helpers) => {
+    const parts = String(value).split(',').map((s) => s.trim()).filter(Boolean);
+    if (!parts.length || parts.some((p) => !ORDER_STATUS_LIST.includes(p))) {
+      return helpers.error('any.only');
+    }
+    return parts.join(',');
+  }).optional(),
   waiterId: Joi.string().pattern(/^[a-f\d]{24}$/i).optional(),
   from: Joi.string().isoDate().optional(),
   to: Joi.string().isoDate().optional(),

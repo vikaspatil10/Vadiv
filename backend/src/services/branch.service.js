@@ -5,6 +5,7 @@ const settingRepo = require('../repositories/setting.repository');
 const menuCategoryRepo = require('../repositories/menuCategory.repository');
 const userRepo = require('../repositories/user.repository');
 const Role = require('../models/Role');
+const authenticate = require('../middlewares/authenticate');
 const auditLog = require('./auditLog.service');
 const { NotFoundError, ConflictError, ValidationError } = require('../utils/errors');
 
@@ -141,6 +142,7 @@ const updateBranch = async (id, updates, updatedBy) => {
   }
 
   await branchRepo.updateById(id, { $set: { ...updates, updatedBy } });
+  authenticate.invalidateAuthBranch(id);
 
   auditLog.log({
     branchId: id,
@@ -161,6 +163,7 @@ const softDeleteBranch = async (id, deletedBy) => {
   if (!branch) throw new NotFoundError('Branch');
 
   const deleted = await branchRepo.softDelete(id, deletedBy);
+  authenticate.invalidateAuthBranch(id);
   auditLog.log({
     branchId: id,
     actorId: deletedBy,

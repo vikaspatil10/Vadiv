@@ -6,6 +6,7 @@ const tableRepo = require('../repositories/table.repository');
 const branchRepo = require('../repositories/branch.repository');
 const { generateInvoiceNumber } = require('../utils/invoiceNumber');
 const { emitToBranch } = require('../sockets/io');
+const { invalidateSummaryCache } = require('./dashboard.service');
 const { NotFoundError, ConflictError, ValidationError } = require('../utils/errors');
 const Setting = require('../models/Setting');
 
@@ -179,6 +180,7 @@ const recordPayment = async (billId, { transactions }, recordedBy, branchId) => 
       await tableRepo.updateStatus(tableId, 'available', branchId);
       emitToBranch(branchId, 'table:status_changed', { tableId, status: 'available' });
     }
+    invalidateSummaryCache(branchId);
     emitToBranch(branchId, 'order:status_changed', { orderId, status: 'completed', updatedAt: new Date() });
     emitToBranch(branchId, 'billing:completed', { tableId, billId, orderId });
   }

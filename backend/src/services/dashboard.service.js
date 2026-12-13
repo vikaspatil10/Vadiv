@@ -4,7 +4,17 @@ const Order = require('../models/Order');
 const Bill = require('../models/Bill');
 const { getRedisClient } = require('../config/redis');
 
-const SUMMARY_TTL = 30; // seconds
+const SUMMARY_TTL = 15; // seconds
+const memorySummaryCache = new Map();
+
+const invalidateSummaryCache = (branchId) => {
+  if (!branchId) return;
+  const key = `dashboard:summary:${branchId}`;
+  memorySummaryCache.delete(key);
+  try {
+    getRedisClient().del(key).catch(() => null);
+  } catch { /* ignore */ }
+};
 
 const toObjectId = (id) => new mongoose.Types.ObjectId(id);
 
@@ -18,9 +28,16 @@ const todayRange = () => {
 
 const getSummary = async (branchId) => {
   const cacheKey = `dashboard:summary:${branchId}`;
+  const mem = memorySummaryCache.get(cacheKey);
+  if (mem && Date.now() < mem.expiresAt) return mem.data;
+
   const redis = getRedisClient();
   const cached = await redis.get(cacheKey).catch(() => null);
-  if (cached) return JSON.parse(cached);
+  if (cached) {
+    const parsed = JSON.parse(cached);
+    memorySummaryCache.set(cacheKey, { data: parsed, expiresAt: Date.now() + SUMMARY_TTL * 1000 });
+    return parsed;
+  }
 
   const branchOid = toObjectId(branchId);
   const { start, end } = todayRange();
@@ -68,6 +85,8 @@ const getSummary = async (branchId) => {
     weeklyRevenue: weeklyRevenueResult[0]?.total ?? 0,
   };
 
+  if (memorySummaryCache.size > 200) memorySummaryCache.clear();
+  memorySummaryCache.set(cacheKey, { data: result, expiresAt: Date.now() + SUMMARY_TTL * 1000 });
   await redis.setex(cacheKey, SUMMARY_TTL, JSON.stringify(result)).catch(() => null);
   return result;
 };
@@ -171,4 +190,4 @@ const getKitchenEfficiency = async (branchId) => {
   ]);
 };
 
-module.exports = { getSummary, getRevenueTrend, getWaiterPerformance, getKitchenEfficiency };
+module.exports = { getSummary, getRevenueTrend, getWaiterPerformance, getKitchenEfficiency, invalidateSummaryCache };

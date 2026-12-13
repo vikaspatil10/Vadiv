@@ -5,9 +5,37 @@ const config = require('../config/env');
 const { AuthenticationError, AuthorizationError, ValidationError } = require('../utils/errors');
 const asyncHandler = require('../utils/asyncHandler');
 
+const AUTH_CACHE_TTL_MS = 20000;
+const userAuthCache = new Map();
+const branchCache = new Map();
+
+const getCached = (map, key) => {
+  const entry = map.get(key);
+  if (!entry) return null;
+  if (Date.now() > entry.expiresAt) {
+    map.delete(key);
+    return null;
+  }
+  return entry.value;
+};
+
+const setCached = (map, key, value) => {
+  if (map.size > 500) map.clear();
+  map.set(key, { value, expiresAt: Date.now() + AUTH_CACHE_TTL_MS });
+};
+
+const invalidateAuthUser = (userId) => {
+  if (userId) userAuthCache.delete(String(userId));
+};
+
+const invalidateAuthBranch = (branchId) => {
+  if (branchId) branchCache.delete(String(branchId));
+  userAuthCache.clear();
+};
+
 /**
  * JWT authentication middleware.
- * Verifies the Bearer token, loads fresh user/role/branch state from DB,
+ * Verifies the Bearer token, loads user/role/branch state (with short TTL cache),
  * and resolves the effective branch context onto req.branchId.
  */
 const authenticate = asyncHandler(async (req, _res, next) => {
@@ -32,10 +60,16 @@ const authenticate = asyncHandler(async (req, _res, next) => {
   const User = require('../models/User');
   const Branch = require('../models/Branch');
 
-  const user = await User.findOne({ _id: decoded.id, isDeleted: false })
-    .populate('role', 'name permissions')
-    .populate('branchId', 'name code isActive isDeleted')
-    .lean();
+  let user = getCached(userAuthCache, String(decoded.id));
+  if (!user) {
+    user = await User.findOne({ _id: decoded.id, isDeleted: false })
+      .populate('role', 'name permissions')
+      .populate('branchId', 'name code isActive isDeleted')
+      .lean();
+    if (user && user.role) {
+      setCached(userAuthCache, String(decoded.id), user);
+    }
+  }
 
   if (!user || !user.role) {
     throw new AuthenticationError('Invalid token');
@@ -60,7 +94,11 @@ const authenticate = asyncHandler(async (req, _res, next) => {
           { field: 'branchId', message: 'Branch ID must be a valid ObjectId', code: 'INVALID_BRANCH' },
         ]);
       }
-      const branch = await Branch.findOne({ _id: requestedBranchId, isDeleted: false }).lean();
+      let branch = getCached(branchCache, requestedBranchId);
+      if (!branch) {
+        branch = await Branch.findOne({ _id: requestedBranchId, isDeleted: false }).lean();
+        if (branch) setCached(branchCache, requestedBranchId, branch);
+      }
       if (!branch) {
         throw new ValidationError('Selected branch not found', [
           { field: 'branchId', message: 'Selected branch not found', code: 'BRANCH_NOT_FOUND' },
@@ -92,5 +130,8 @@ const authenticate = asyncHandler(async (req, _res, next) => {
 
   next();
 });
+
+authenticate.invalidateAuthUser = invalidateAuthUser;
+authenticate.invalidateAuthBranch = invalidateAuthBranch;
 
 module.exports = authenticate;

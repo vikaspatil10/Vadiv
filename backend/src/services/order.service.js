@@ -5,6 +5,7 @@ const menuItemRepo = require('../repositories/menuItem.repository');
 const tableRepo = require('../repositories/table.repository');
 const { generateOrderNumber } = require('../utils/orderNumber');
 const { emitToBranch } = require('../sockets/io');
+const { invalidateSummaryCache } = require('./dashboard.service');
 const { VALID_TRANSITIONS } = require('../config/constants');
 const { NotFoundError, ConflictError, ValidationError } = require('../utils/errors');
 const { parsePagination } = require('../utils/pagination');
@@ -82,6 +83,7 @@ const createOrder = async ({ orderType = 'dine_in', tableId, items, idempotencyK
   }
 
   const populated = await populateAndReturn(order._id, branchId);
+  invalidateSummaryCache(branchId);
   emitToBranch(branchId, 'order:new', { order: populated });
 
   return populated;
@@ -218,6 +220,7 @@ const updateOrderStatus = async (orderId, { status: newStatus, reason }, userId,
   }
 
   const populated = await populateAndReturn(orderId, branchId);
+  invalidateSummaryCache(branchId);
   emitToBranch(branchId, 'order:status_changed', { orderId, status: newStatus, updatedAt: new Date() });
   return populated;
 };
@@ -306,6 +309,7 @@ const cancelOrder = async (orderId, { reason }, userId, userRole, branchId) => {
   }
 
   const populated = await populateAndReturn(orderId, branchId);
+  invalidateSummaryCache(branchId);
   emitToBranch(branchId, 'order:cancelled', { orderId, tableId, reason });
   return populated;
 };
