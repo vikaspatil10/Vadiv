@@ -127,6 +127,12 @@ export class KdsComponent implements OnInit, OnDestroy {
     return (Date.now() - new Date(order.createdAt).getTime()) > minutes * 60000;
   }
 
+  formatTableLabel(table: any): string {
+    const raw = String(table?.tableNumber ?? table ?? '').trim();
+    if (!raw) return 'Table';
+    return /^table\b/i.test(raw) ? raw : `Table ${raw}`;
+  }
+
   trackById(_: number, o: any): string { return o._id; }
 
   private playSound(): void {

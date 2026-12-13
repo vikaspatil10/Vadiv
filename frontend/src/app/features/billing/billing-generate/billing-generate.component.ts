@@ -180,9 +180,15 @@ export class BillingGenerateComponent implements OnInit, OnDestroy {
 
   ngOnDestroy(): void { this.settingsSub?.unsubscribe(); }
 
+  formatTableLabel(tableNumber: any): string {
+    const raw = String(tableNumber ?? '').trim();
+    if (!raw) return 'Table';
+    return /^table\b/i.test(raw) ? raw : `Table ${raw}`;
+  }
+
   private applySettings(settings: { restaurantName: string; currencySymbol: string; invoiceFooter: string; maxDiscountPercentage?: number }): void {
     this.restaurantName = settings.restaurantName;
-    this.currencySymbol = settings.currencySymbol ?? '';
+    this.currencySymbol = (settings.currencySymbol ?? '').trim();
     this.invoiceFooter = settings.invoiceFooter;
     if (typeof settings.maxDiscountPercentage === 'number') {
       this.maxDiscountPct = settings.maxDiscountPercentage;

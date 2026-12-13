@@ -1,5 +1,4 @@
 import { Component, OnInit, OnDestroy, ChangeDetectionStrategy, ChangeDetectorRef } from '@angular/core';
-import { FormControl } from '@angular/forms';
 import { Router } from '@angular/router';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { MatDialog } from '@angular/material/dialog';
@@ -22,23 +21,51 @@ export class OrderListComponent implements OnInit, OnDestroy {
   orders: any[] = [];
   loading = true;
   cancellingId: string | null = null;
-  statusFilter = new FormControl('');
-  orderTypeFilter = new FormControl('');
+  statusFilter: '' | 'active' | 'completed' | 'cancelled' = '';
+  orderTypeFilter: '' | 'dine_in' | 'parcel' = '';
   role = '';
   private subs: Subscription[] = [];
 
+  private statusPriority(status: string): number {
+    if (ACTIVE_STATUSES.includes(status)) return 0;
+    if (status === 'completed') return 1;
+    return 2;
+  }
+
+  get activeCount(): number {
+    return this.orders.filter(o => ACTIVE_STATUSES.includes(o.status)).length;
+  }
+
+  get completedCount(): number {
+    return this.orders.filter(o => o.status === 'completed').length;
+  }
+
+  get cancelledCount(): number {
+    return this.orders.filter(o => o.status === 'cancelled').length;
+  }
+
   get filteredOrders(): any[] {
-    const s = this.statusFilter.value;
-    const t = this.orderTypeFilter.value;
-    return this.orders.filter(o => {
-      const statusOk = !s || (s === 'active' ? ACTIVE_STATUSES.includes(o.status) : o.status === s);
-      const typeOk = !t || (o.orderType || 'dine_in') === t;
-      return statusOk && typeOk;
-    });
+    const s = this.statusFilter;
+    const t = this.orderTypeFilter;
+    return this.orders
+      .filter(o => {
+        const statusOk = !s || (s === 'active' ? ACTIVE_STATUSES.includes(o.status) : o.status === s);
+        const typeOk = !t || (o.orderType || 'dine_in') === t;
+        return statusOk && typeOk;
+      })
+      .sort((a, b) => {
+        const pDiff = this.statusPriority(a.status) - this.statusPriority(b.status);
+        if (pDiff !== 0) return pDiff;
+        return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
+      });
   }
 
   get canPrintKot(): boolean {
     return ['waiter', 'admin', 'super_admin', 'counter_staff'].includes(this.role);
+  }
+
+  get canBill(): boolean {
+    return ['counter_staff', 'admin', 'super_admin'].includes(this.role);
   }
 
   constructor(
@@ -56,8 +83,6 @@ export class OrderListComponent implements OnInit, OnDestroy {
     this.load();
 
     this.subs.push(
-      this.statusFilter.valueChanges.subscribe(() => this.cdr.markForCheck()),
-      this.orderTypeFilter.valueChanges.subscribe(() => this.cdr.markForCheck()),
       this.socketService.connected.subscribe(connected => {
         if (connected) this.load();
       }),
@@ -102,6 +127,22 @@ export class OrderListComponent implements OnInit, OnDestroy {
         this.cdr.markForCheck();
       },
     });
+  }
+
+  setStatusFilter(status: '' | 'active' | 'completed' | 'cancelled'): void {
+    this.statusFilter = status;
+    this.cdr.markForCheck();
+  }
+
+  setOrderTypeFilter(type: '' | 'dine_in' | 'parcel'): void {
+    this.orderTypeFilter = type;
+    this.cdr.markForCheck();
+  }
+
+  formatTableLabel(table: any): string {
+    const raw = String(table?.tableNumber ?? table ?? '').trim();
+    if (!raw) return 'Table';
+    return /^table\b/i.test(raw) ? raw : `Table ${raw}`;
   }
 
   isActiveOrder(order: any): boolean {

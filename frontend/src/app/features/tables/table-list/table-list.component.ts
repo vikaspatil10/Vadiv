@@ -72,6 +72,16 @@ export class TableListComponent implements OnInit, OnDestroy {
     ref.afterClosed().subscribe(result => { if (result) this.load(); });
   }
 
+  formatTableLabel(tableNumber: any): string {
+    const raw = String(tableNumber ?? '').trim();
+    if (!raw) return 'Table';
+    return /^table\b/i.test(raw) ? raw : `Table ${raw}`;
+  }
+
+  isBusyTable(table: any): boolean {
+    return table.status === 'occupied' || table.status === 'billing';
+  }
+
   deleteTable(table: any): void {
     const ref = this.dialog.open(ConfirmDialogComponent, {
       data: { title: 'Delete Table', message: `Delete table ${table.tableNumber}?` },

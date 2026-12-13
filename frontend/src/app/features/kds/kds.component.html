@@ -34,7 +34,7 @@
           PARCEL (TAKEAWAY)
         </span>
         <span *ngIf="order.orderType !== 'parcel' && order.tableId" class="kds-table-tag">
-          Table {{ order.tableId?.tableNumber }}
+          {{ formatTableLabel(order.tableId) }}
         </span>
       </div>
       <div class="kds-meta">

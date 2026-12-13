@@ -10,14 +10,18 @@
         <mat-card *ngFor="let table of tables"
           [style.border-top]="'4px solid ' + (table.status === 'occupied' ? '#e65100' : table.status === 'billing' ? '#1565c0' : '#2e7d32')"
           style="padding: 14px; background-color: #fff;">
-          <mat-card-title style="font-size:18px;font-weight:700">Table {{ table.tableNumber }}</mat-card-title>
+          <mat-card-title style="font-size:18px;font-weight:700">{{ formatTableLabel(table.tableNumber) }}</mat-card-title>
           <mat-card-subtitle style="margin-top:2px">{{ table.section || 'Main' }} · {{ table.capacity }} seats</mat-card-subtitle>
           <div style="margin-top:10px">
             <app-status-badge [status]="table.status"></app-status-badge>
           </div>
-          <mat-card-actions class="cardactionstablelist" style="padding:8px 0 0;margin-top:8px">
-            <button mat-icon-button aria-label="Edit table" [disabled]="deletingId === table._id" (click)="openForm(table)"><mat-icon>edit</mat-icon></button>
-            <button mat-icon-button color="warn" aria-label="Delete table" [disabled]="deletingId === table._id" (click)="deleteTable(table)">
+          <mat-card-actions class="cardactionstablelist" style="padding:10px 0 0;margin-top:10px;display:flex;gap:6px;justify-content:space-between;align-items:center">
+            <button mat-stroked-button color="primary" aria-label="Edit table" [disabled]="deletingId === table._id" (click)="openForm(table)">
+              <mat-icon>edit</mat-icon> Edit
+            </button>
+            <button mat-icon-button color="warn" aria-label="Delete table"
+              [matTooltip]="isBusyTable(table) ? 'Cannot delete occupied table' : 'Delete table'"
+              [disabled]="deletingId === table._id || isBusyTable(table)" (click)="deleteTable(table)">
               <mat-spinner *ngIf="deletingId === table._id" diameter="18"></mat-spinner>
               <mat-icon *ngIf="deletingId !== table._id">delete</mat-icon>
             </button>

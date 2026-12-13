@@ -1,5 +1,6 @@
 import { Component, OnInit, OnDestroy, ChangeDetectionStrategy, ChangeDetectorRef } from '@angular/core';
-import { timer, Subscription, switchMap, interval, fromEvent } from 'rxjs';
+import { Router } from '@angular/router';
+import { timer, Subscription, switchMap, interval, fromEvent, filter, distinctUntilChanged } from 'rxjs';
 import { DashboardService } from './dashboard.service';
 import { OrderService } from '../orders/order.service';
 import { SocketService } from '../../core/services/socket.service';
@@ -24,43 +25,52 @@ export class DashboardComponent implements OnInit, OnDestroy {
     private orderService: OrderService,
     private socketService: SocketService,
     private authService: AuthService,
+    private router: Router,
     private cdr: ChangeDetectorRef,
   ) {}
 
   ngOnInit(): void {
     this.isCounterStaff = this.authService.getCurrentUser()?.role === 'counter_staff';
 
-    // Auto-refresh summary every 60s (silent after initial load)
+    // Wait for an active branchId before loading branch-scoped dashboard data
     this.subs.push(
-      timer(0, 60000).pipe(switchMap(tick => this.dashService.getSummary(tick > 0))).subscribe({
+      this.authService.activeBranchId$.pipe(
+        filter((id): id is string => !!id),
+        distinctUntilChanged(),
+      ).subscribe(() => {
+        this.loading = true;
+        this.cdr.markForCheck();
+        this.refreshSummary(false);
+        this.loadLiveOrders();
+        if (!this.isCounterStaff) {
+          this.dashService.getWaiterPerformance().subscribe({
+            next: res => {
+              this.waiterPerf = (res.data as any[]) || [];
+              this.cdr.markForCheck();
+            },
+            error: () => { /* ignore */ },
+          });
+        }
+      }),
+      timer(60000, 60000).pipe(
+        filter(() => !!this.authService.getActiveBranchId()),
+        switchMap(() => this.dashService.getSummary(true)),
+      ).subscribe({
         next: res => {
           this.summary = res.data;
           this.loading = false;
           this.cdr.markForCheck();
         },
-        error: () => {
-          this.loading = false;
-          this.cdr.markForCheck();
-        },
+        error: () => { /* ignore */ },
       }),
     );
-
-    if (!this.isCounterStaff) {
-      this.dashService.getWaiterPerformance().subscribe(res => {
-        this.waiterPerf = (res.data as any[]) || [];
-        this.cdr.markForCheck();
-      });
-    }
-
-    // Load live orders
-    this.loadLiveOrders();
 
     // Real-time order updates + resilient background sync
     this.subs.push(
       this.socketService.connected.subscribe(connected => {
-        if (connected) {
-          this.loadLiveOrders();
-          this.refreshSummary();
+        if (connected && this.authService.getActiveBranchId()) {
+          this.loadLiveOrders(true);
+          this.refreshSummary(true);
         }
       }),
       this.socketService.onOrderNew().subscribe(({ order }) => {
@@ -104,12 +114,22 @@ export class DashboardComponent implements OnInit, OnDestroy {
         this.loadLiveOrders();
         this.refreshSummary();
       }),
-      interval(10000).subscribe(() => this.loadLiveOrders(true)),
-      fromEvent(window, 'focus').subscribe(() => {
+      interval(10000).pipe(filter(() => !!this.authService.getActiveBranchId())).subscribe(() => this.loadLiveOrders(true)),
+      fromEvent(window, 'focus').pipe(filter(() => !!this.authService.getActiveBranchId())).subscribe(() => {
         this.loadLiveOrders(true);
         this.refreshSummary(true);
       }),
     );
+  }
+
+  openOrder(order: any): void {
+    this.router.navigate(['/orders/new'], { queryParams: { orderId: order._id } });
+  }
+
+  formatTableLabel(table: any): string {
+    const raw = String(table?.tableNumber ?? table ?? '').trim();
+    if (!raw) return 'Table';
+    return /^table\b/i.test(raw) ? raw : `Table ${raw}`;
   }
 
   private upsertLiveOrder(order: any): void {
@@ -124,18 +144,28 @@ export class DashboardComponent implements OnInit, OnDestroy {
   }
 
   private refreshSummary(silent = true): void {
-    this.dashService.getSummary(silent).subscribe(res => {
-      this.summary = res.data;
-      this.cdr.markForCheck();
+    this.dashService.getSummary(silent).subscribe({
+      next: res => {
+        this.summary = res.data;
+        this.loading = false;
+        this.cdr.markForCheck();
+      },
+      error: () => {
+        this.loading = false;
+        this.cdr.markForCheck();
+      },
     });
   }
 
   private loadLiveOrders(silent = false): void {
-    this.orderService.getOrders({ status: 'pending,accepted,preparing,ready,served' }, silent).subscribe(res => {
-      this.liveOrders = ((res.data as any) || []).filter((order: any) =>
-        ['pending', 'accepted', 'preparing', 'ready', 'served'].includes(order.status)
-      );
-      this.cdr.markForCheck();
+    this.orderService.getOrders({ status: 'pending,accepted,preparing,ready,served' }, silent).subscribe({
+      next: res => {
+        this.liveOrders = ((res.data as any) || []).filter((order: any) =>
+          ['pending', 'accepted', 'preparing', 'ready', 'served'].includes(order.status)
+        );
+        this.cdr.markForCheck();
+      },
+      error: () => { /* ignore */ },
     });
   }
 

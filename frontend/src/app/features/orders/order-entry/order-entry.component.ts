@@ -384,6 +384,16 @@ export class OrderEntryComponent implements OnInit, OnDestroy {
   }
 
   // ── New Cart ──
+  getCartQty(menuItemId: string): number {
+    return this.cart.find(c => c.menuItemId === menuItemId)?.quantity || 0;
+  }
+
+  formatTableLabel(tableNumber: any): string {
+    const raw = String(tableNumber ?? '').trim();
+    if (!raw) return 'Table';
+    return /^table\b/i.test(raw) ? raw : `Table ${raw}`;
+  }
+
   addToCart(item: any): void {
     if (!item.available || !this.canEditCart) return;
     const ex = this.cart.find(c => c.menuItemId === item._id);
@@ -396,6 +406,18 @@ export class OrderEntryComponent implements OnInit, OnDestroy {
       });
     }
     this.cdr.markForCheck();
+  }
+
+  incMenu(item: any, event: Event): void {
+    event.stopPropagation();
+    this.addToCart(item);
+  }
+
+  decMenu(item: any, event: Event): void {
+    event.stopPropagation();
+    const idx = this.cart.findIndex(c => c.menuItemId === item._id);
+    if (idx < 0) return;
+    this.dec(this.cart[idx], idx);
   }
 
   inc(item: CartItem): void { item.quantity++; this.cdr.markForCheck(); }

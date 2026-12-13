@@ -93,11 +93,13 @@ mat-nav-list a {
   display: flex;
   flex-direction: column;
   min-width: 0;
+  overflow-x: hidden;
 }
 
 .app-route-body {
   flex: 1 1 auto;
   min-width: 0;
+  overflow-x: hidden;
 }
 
 .app-toolbar {
@@ -180,6 +182,7 @@ mat-nav-list a {
 
 @media (max-width: 600px) {
   .branch-switcher {
-    width: clamp(104px, 32vw, 150px);
+    width: clamp(118px, 38vw, 165px);
+    padding: 3px 8px;
   }
 }
