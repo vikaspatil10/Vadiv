@@ -3,6 +3,11 @@ const mongoose = require('mongoose');
 
 const transactionSchema = new mongoose.Schema(
   {
+    branchId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Branch',
+      required: [true, 'Branch ID is required'],
+    },
     billId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'Bill',
@@ -28,6 +33,8 @@ const transactionSchema = new mongoose.Schema(
   { timestamps: true, updatedAt: false }
 );
 
+transactionSchema.index({ branchId: 1, billId: 1 });
+transactionSchema.index({ branchId: 1, createdAt: -1 });
 transactionSchema.index({ billId: 1 });
 
 const Transaction = mongoose.model('Transaction', transactionSchema);

@@ -1,10 +1,12 @@
 'use strict';
+const mongoose = require('mongoose');
 const Order = require('../models/Order');
 const Bill = require('../models/Bill');
 const { getRedisClient } = require('../config/redis');
 
-const SUMMARY_CACHE_KEY = 'dashboard:summary';
 const SUMMARY_TTL = 30; // seconds
+
+const toObjectId = (id) => new mongoose.Types.ObjectId(id);
 
 const todayRange = () => {
   const start = new Date();
@@ -14,16 +16,15 @@ const todayRange = () => {
   return { start, end };
 };
 
-// ─── Summary ──────────────────────────────────────────────────────────────────
-
-const getSummary = async () => {
+const getSummary = async (branchId) => {
+  const cacheKey = `dashboard:summary:${branchId}`;
   const redis = getRedisClient();
-  const cached = await redis.get(SUMMARY_CACHE_KEY).catch(() => null);
+  const cached = await redis.get(cacheKey).catch(() => null);
   if (cached) return JSON.parse(cached);
 
+  const branchOid = toObjectId(branchId);
   const { start, end } = todayRange();
 
-  // Weekly revenue: last 7 days
   const weekStart = new Date();
   weekStart.setDate(weekStart.getDate() - 6);
   weekStart.setHours(0, 0, 0, 0);
@@ -37,14 +38,14 @@ const getSummary = async () => {
     weeklyRevenueResult,
   ] = await Promise.all([
     Bill.aggregate([
-      { $match: { status: 'paid', createdAt: { $gte: start, $lte: end } } },
+      { $match: { branchId: branchOid, status: 'paid', createdAt: { $gte: start, $lte: end } } },
       { $group: { _id: null, total: { $sum: '$grandTotal' } } },
     ]),
-    Order.countDocuments({ createdAt: { $gte: start, $lte: end }, status: { $ne: 'cancelled' } }),
-    Order.countDocuments({ status: 'pending' }),
-    Order.countDocuments({ status: 'preparing' }),
+    Order.countDocuments({ branchId: branchOid, createdAt: { $gte: start, $lte: end }, status: { $ne: 'cancelled' } }),
+    Order.countDocuments({ branchId: branchOid, status: 'pending' }),
+    Order.countDocuments({ branchId: branchOid, status: 'preparing' }),
     Order.aggregate([
-      { $match: { createdAt: { $gte: start, $lte: end }, status: { $ne: 'cancelled' } } },
+      { $match: { branchId: branchOid, createdAt: { $gte: start, $lte: end }, status: { $ne: 'cancelled' } } },
       { $unwind: '$items' },
       { $lookup: { from: 'orderitems', localField: 'items', foreignField: '_id', as: 'item' } },
       { $unwind: '$item' },
@@ -53,7 +54,7 @@ const getSummary = async () => {
       { $limit: 5 },
     ]),
     Bill.aggregate([
-      { $match: { status: 'paid', createdAt: { $gte: weekStart } } },
+      { $match: { branchId: branchOid, status: 'paid', createdAt: { $gte: weekStart } } },
       { $group: { _id: null, total: { $sum: '$grandTotal' } } },
     ]),
   ]);
@@ -67,19 +68,18 @@ const getSummary = async () => {
     weeklyRevenue: weeklyRevenueResult[0]?.total ?? 0,
   };
 
-  await redis.setex(SUMMARY_CACHE_KEY, SUMMARY_TTL, JSON.stringify(result)).catch(() => null);
+  await redis.setex(cacheKey, SUMMARY_TTL, JSON.stringify(result)).catch(() => null);
   return result;
 };
 
-// ─── Revenue Trend ────────────────────────────────────────────────────────────
-
-const getRevenueTrend = async () => {
+const getRevenueTrend = async (branchId) => {
+  const branchOid = toObjectId(branchId);
   const thirtyDaysAgo = new Date();
   thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 29);
   thirtyDaysAgo.setHours(0, 0, 0, 0);
 
   return Bill.aggregate([
-    { $match: { status: 'paid', createdAt: { $gte: thirtyDaysAgo } } },
+    { $match: { branchId: branchOid, status: 'paid', createdAt: { $gte: thirtyDaysAgo } } },
     {
       $group: {
         _id: { $dateToString: { format: '%Y-%m-%d', date: '$createdAt' } },
@@ -92,13 +92,12 @@ const getRevenueTrend = async () => {
   ]);
 };
 
-// ─── Waiter Performance ───────────────────────────────────────────────────────
-
-const getWaiterPerformance = async () => {
+const getWaiterPerformance = async (branchId) => {
+  const branchOid = toObjectId(branchId);
   const { start, end } = todayRange();
 
   return Order.aggregate([
-    { $match: { status: 'completed', servedAt: { $gte: start, $lte: end } } },
+    { $match: { branchId: branchOid, status: 'completed', servedAt: { $gte: start, $lte: end } } },
     {
       $lookup: {
         from: 'bills',
@@ -145,16 +144,15 @@ const getWaiterPerformance = async () => {
   ]);
 };
 
-// ─── Kitchen Efficiency ───────────────────────────────────────────────────────
-
-const getKitchenEfficiency = async () => {
+const getKitchenEfficiency = async (branchId) => {
+  const branchOid = toObjectId(branchId);
   const { start, end } = todayRange();
 
   return Order.aggregate([
-    { $match: { status: { $in: ['ready', 'served', 'completed'] }, updatedAt: { $gte: start, $lte: end } } },
+    { $match: { branchId: branchOid, status: { $in: ['ready', 'served', 'completed'] }, updatedAt: { $gte: start, $lte: end } } },
     {
       $group: {
-        _id: '$waiterId', // proxy for chef — in real system track chef separately
+        _id: '$waiterId',
         count: { $sum: 1 },
       },
     },

@@ -25,10 +25,14 @@ const gstBreakdownSchema = new mongoose.Schema(
 
 const billSchema = new mongoose.Schema(
   {
+    branchId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Branch',
+      required: [true, 'Branch ID is required'],
+    },
     invoiceNumber: {
       type: String,
       required: [true, 'Invoice number is required'],
-      unique: true,
       trim: true,
     },
     orderId: {
@@ -37,10 +41,15 @@ const billSchema = new mongoose.Schema(
       required: [true, 'Order ID is required'],
       unique: true,
     },
+    orderType: {
+      type: String,
+      enum: ['dine_in', 'parcel'],
+      default: 'dine_in',
+    },
     tableId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'Table',
-      required: [true, 'Table ID is required'],
+      default: null,
     },
     items: [billItemSchema],
     subtotal: { type: Number, required: true, min: 0 },
@@ -71,11 +80,11 @@ const billSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
-billSchema.index({ invoiceNumber: 1 }, { unique: true });
+billSchema.index({ branchId: 1, invoiceNumber: 1 }, { unique: true });
 billSchema.index({ orderId: 1 }, { unique: true });
-billSchema.index({ tableId: 1 });
-billSchema.index({ createdAt: -1 });
-billSchema.index({ status: 1 });
+billSchema.index({ branchId: 1, tableId: 1 });
+billSchema.index({ branchId: 1, createdAt: -1 });
+billSchema.index({ branchId: 1, status: 1 });
 
 const Bill = mongoose.model('Bill', billSchema);
 module.exports = Bill;

@@ -8,6 +8,7 @@ import { SocketService } from '../../../core/services/socket.service';
 import { AuthService } from '../../../core/services/auth.service';
 import { ConfirmDialogComponent } from '../../../shared/components/confirm-dialog/confirm-dialog.component';
 import { MenuItemFormComponent } from '../menu-item-form/menu-item-form.component';
+import { CategoryFormComponent } from '../category-form/category-form.component';
 
 @Component({
   selector: 'app-menu-item-list',
@@ -33,12 +34,10 @@ export class MenuItemListComponent implements OnInit, OnDestroy {
   ) {}
 
   ngOnInit(): void {
-    this.isAdmin = this.authService.getCurrentUser()?.role === 'admin';
+    const role = this.authService.getCurrentUser()?.role;
+    this.isAdmin = role === 'admin' || role === 'super_admin' || role === 'counter_staff';
     if (this.isAdmin) this.cols = [...this.cols, 'actions'];
-    this.menuService.getCategories().subscribe(res => {
-      this.categories = (res.data as any[]) || [];
-      this.cdr.markForCheck();
-    });
+    this.loadCategories();
     this.load();
     this.subs.push(
       this.searchCtrl.valueChanges.pipe(debounceTime(300), distinctUntilChanged()).subscribe(() => this.load()),
@@ -48,6 +47,13 @@ export class MenuItemListComponent implements OnInit, OnDestroy {
         if (item) { item.available = available; this.cdr.markForCheck(); }
       }),
     );
+  }
+
+  loadCategories(): void {
+    this.menuService.getCategories().subscribe(res => {
+      this.categories = (res.data as any[]) || [];
+      this.cdr.markForCheck();
+    });
   }
 
   load(): void {
@@ -63,12 +69,36 @@ export class MenuItemListComponent implements OnInit, OnDestroy {
   toggleAvail(item: any): void {
     this.menuService.toggleAvailability(item._id).subscribe({
       next: () => this.load(),
-      error: (error) => this.snack.open(error.error?.message || 'Could not update availability', 'Dismiss', { duration: 3500 }),
+      error: (error) => this.snack.open(error.userMessage || error.error?.message || 'Could not update availability', 'Dismiss', { duration: 3500 }),
+    });
+  }
+
+  openCategoryForm(): void {
+    if (!this.isAdmin) return;
+    const ref = this.dialog.open(CategoryFormComponent, {
+      width: '440px',
+      maxWidth: 'calc(100vw - 32px)',
+      data: {},
+    });
+    ref.afterClosed().subscribe(value => {
+      if (!value) return;
+      this.menuService.createCategory(value).subscribe({
+        next: () => {
+          this.snack.open('Category added', 'OK', { duration: 2500 });
+          this.loadCategories();
+        },
+        error: (error) => this.snack.open(error.userMessage || error.error?.message || 'Could not add category', 'Dismiss', { duration: 4000 }),
+      });
     });
   }
 
   openForm(item?: any): void {
-    if (!this.isAdmin || !this.categories.length) return;
+    if (!this.isAdmin) return;
+    if (!this.categories.length) {
+      this.snack.open('Create a menu category first, then add items.', 'Add Category', { duration: 4000 })
+        .onAction().subscribe(() => this.openCategoryForm());
+      return;
+    }
     const ref = this.dialog.open(MenuItemFormComponent, {
       width: '520px',
       maxWidth: 'calc(100vw - 32px)',
@@ -84,7 +114,7 @@ export class MenuItemListComponent implements OnInit, OnDestroy {
           this.snack.open(item ? 'Menu item updated' : 'Menu item added', 'OK', { duration: 2500 });
           this.load();
         },
-        error: (error) => this.snack.open(error.error?.message || 'Could not save menu item', 'Dismiss', { duration: 4000 }),
+        error: (error) => this.snack.open(error.userMessage || error.error?.message || 'Could not save menu item', 'Dismiss', { duration: 4000 }),
       });
     });
   }
@@ -105,7 +135,7 @@ export class MenuItemListComponent implements OnInit, OnDestroy {
           this.snack.open('Menu item removed', 'OK', { duration: 2500 });
           this.load();
         },
-        error: (error) => this.snack.open(error.error?.message || 'Could not remove menu item', 'Dismiss', { duration: 4000 }),
+        error: (error) => this.snack.open(error.userMessage || error.error?.message || 'Could not remove menu item', 'Dismiss', { duration: 4000 }),
       });
     });
   }

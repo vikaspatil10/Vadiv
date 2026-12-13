@@ -1,0 +1,164 @@
+.active-nav {
+  background: rgba(255, 255, 255, 0.15) !important;
+  border-left: 3px solid #fff;
+}
+
+mat-nav-list a {
+  border-radius: 0 !important;
+  min-height: 44px;
+}
+
+.app-shell {
+  height: 100dvh;
+  background-color: #e5ff9091;
+}
+
+.app-sidebar {
+  width: 220px;
+  background: #6a4101;
+}
+
+.sidenav-inner {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  overflow: hidden;
+}
+
+.brand-header {
+  padding: 14px;
+  color: #fff;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.15);
+  flex: 0 0 auto;
+}
+
+.brand-title {
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.brand-subtitle {
+  font-size: 11px;
+  opacity: 0.75;
+  margin-top: 2px;
+
+  &.muted {
+    opacity: 0.6;
+  }
+}
+
+.role-header {
+  padding: 8px 0 8px 16px;
+  color: rgba(255, 255, 255, 0.6);
+  font-size: 11px;
+  margin-top: 4px;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+  flex: 0 0 auto;
+}
+
+.sidenav-links {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  padding-top: 0;
+}
+
+.nav-icon {
+  color: #fff;
+  margin-right: 8px;
+}
+
+.nav-label {
+  color: #fff;
+}
+
+.sidenav-footer {
+  flex: 0 0 auto;
+  padding: 12px 16px;
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+  background: #6a4101;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.logout-btn {
+  width: 100%;
+  min-height: 42px;
+  color: #fff !important;
+  border-color: rgba(255, 255, 255, 0.4) !important;
+}
+
+.app-content {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.app-route-body {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.app-toolbar {
+  position: sticky;
+  top: 0;
+  z-index: 100;
+  background: #6a4101;
+  gap: 6px;
+  flex: 0 0 auto;
+}
+
+.page-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: clamp(16px, 2.2vw, 20px);
+}
+
+.user-label {
+  font-size: 13px;
+  opacity: 0.85;
+  margin-left: 8px;
+  white-space: nowrap;
+}
+
+.branch-switcher {
+  width: 200px;
+  flex: 0 0 auto;
+  background: rgba(255, 255, 255, 0.16);
+  color: #fff;
+  padding: 4px 10px;
+  border-radius: 6px;
+  font-size: 13px;
+}
+
+::ng-deep .branch-switcher .mat-mdc-select-value-text,
+::ng-deep .branch-switcher .mat-mdc-select-arrow {
+  color: #fff !important;
+}
+
+@media (max-width: 960px) {
+  .app-sidebar {
+    width: min(280px, 82vw);
+  }
+  .user-label {
+    display: none;
+  }
+  .branch-switcher {
+    width: clamp(120px, 30vw, 180px);
+    font-size: 12px;
+    padding: 4px 8px;
+  }
+  .app-toolbar {
+    padding-inline: 8px;
+  }
+}
+
+@media (max-width: 600px) {
+  .branch-switcher {
+    width: clamp(104px, 32vw, 150px);
+  }
+}

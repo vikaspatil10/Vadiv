@@ -2,6 +2,7 @@
 const mongoose = require('mongoose');
 
 const AUDIT_ACTION_TYPES = [
+  'BRANCH_CREATED', 'BRANCH_UPDATED', 'BRANCH_DELETED',
   'USER_LOGIN', 'USER_LOGOUT',
   'ORDER_CREATED', 'ORDER_MODIFIED', 'ORDER_CANCELLED', 'ORDER_SPLIT',
   'BILL_GENERATED', 'PAYMENT_RECORDED', 'BILL_CANCELLED', 'BILL_REFUNDED',
@@ -12,6 +13,11 @@ const AUDIT_ACTION_TYPES = [
 
 const auditLogSchema = new mongoose.Schema(
   {
+    branchId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Branch',
+      default: null,
+    },
     actorId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'User',
@@ -34,6 +40,7 @@ const auditLogSchema = new mongoose.Schema(
   }
 );
 
+auditLogSchema.index({ branchId: 1, createdAt: -1 });
 auditLogSchema.index({ actorId: 1 });
 auditLogSchema.index({ actionType: 1 });
 auditLogSchema.index({ resourceType: 1, resourceId: 1 });

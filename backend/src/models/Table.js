@@ -3,10 +3,14 @@ const mongoose = require('mongoose');
 
 const tableSchema = new mongoose.Schema(
   {
+    branchId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Branch',
+      required: [true, 'Branch ID is required'],
+    },
     tableNumber: {
       type: String,
       required: [true, 'Table number is required'],
-      unique: true,
       trim: true,
     },
     capacity: {
@@ -28,8 +32,8 @@ const tableSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
-tableSchema.index({ tableNumber: 1 }, { unique: true });
-tableSchema.index({ status: 1, isDeleted: 1 });
+tableSchema.index({ branchId: 1, tableNumber: 1 }, { unique: true });
+tableSchema.index({ branchId: 1, status: 1, isDeleted: 1 });
 
 const Table = mongoose.model('Table', tableSchema);
 module.exports = Table;

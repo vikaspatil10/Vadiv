@@ -4,70 +4,63 @@ const orderItemRepo = require('../repositories/orderItem.repository');
 const menuItemRepo = require('../repositories/menuItem.repository');
 const tableRepo = require('../repositories/table.repository');
 const { generateOrderNumber } = require('../utils/orderNumber');
-const { getIO } = require('../sockets/io');
+const { emitToBranch } = require('../sockets/io');
 const { VALID_TRANSITIONS } = require('../config/constants');
 const { NotFoundError, ConflictError, ValidationError } = require('../utils/errors');
 const { parsePagination } = require('../utils/pagination');
 
-// ─── Helpers ──────────────────────────────────────────────────────────────────
+const getTableId = (table) => (table ? (table._id || table).toString() : null);
 
-const emitEvent = (event, payload) => {
-  const io = getIO();
-  if (io) io.emit(event, payload);
-};
+const populateAndReturn = (id, branchId) => orderRepo.findById(id, branchId);
 
-const getTableId = (table) => (table?._id || table).toString();
-
-const populateAndReturn = (id) => orderRepo.findById(id);
-
-// ─── Create Order ─────────────────────────────────────────────────────────────
-
-/**
- * Create a new order. Requirements: 7.1–7.6, 23.4
- */
-const createOrder = async ({ tableId, items, idempotencyKey }, waiterId) => {
-  // Idempotency check (Req 23.4)
+const createOrder = async ({ orderType = 'dine_in', tableId, items, idempotencyKey }, waiterId, branchId, branchCode = '') => {
   if (idempotencyKey) {
-    const existing = await orderRepo.findByIdempotencyKey(idempotencyKey);
-    if (existing) return populateAndReturn(existing._id);
+    const existing = await orderRepo.findByIdempotencyKey(idempotencyKey, branchId);
+    if (existing) return populateAndReturn(existing._id, branchId);
   }
 
-  // Validate table status (Req 4.9)
-  const table = await tableRepo.findById(tableId);
-  if (!table) throw new NotFoundError('Table');
-  // Check for existing active order for this table
-const activeOrders = await orderRepo.findActiveByTableId(tableId);
-const activeOrder = Array.isArray(activeOrders) ? activeOrders[0] : activeOrders;
-if (activeOrder) {
-  // Add items to the existing active order
-  return addItemsToOrder(activeOrder._id, { items }, waiterId);
-}
+  let resolvedTableId = null;
+  if (orderType === 'dine_in') {
+    if (!tableId) {
+      throw new ValidationError('Table ID is required for dine-in orders', [
+        { field: 'tableId', message: 'Table ID is required for dine-in orders', code: 'TABLE_REQUIRED' },
+      ]);
+    }
+    const table = await tableRepo.findById(tableId, branchId);
+    if (!table) throw new NotFoundError('Table');
+    resolvedTableId = tableId;
 
-  // Validate all menu items are available (Req 7.4)
-  const menuItems = await Promise.all(items.map((i) => menuItemRepo.findById(i.menuItemId)));
+    const activeOrders = await orderRepo.findActiveByTableId(tableId, branchId);
+    const activeOrder = Array.isArray(activeOrders) ? activeOrders[0] : activeOrders;
+    if (activeOrder) {
+      return addItemsToOrder(activeOrder._id, { items }, waiterId, branchId);
+    }
+  }
+
+  const menuItems = await Promise.all(items.map((i) => menuItemRepo.findById(i.menuItemId, branchId)));
   const invalid = items.filter((_, idx) => !menuItems[idx] || !menuItems[idx].available || menuItems[idx].isDeleted);
   if (invalid.length > 0) {
-    throw new ValidationError('Some menu items are unavailable or do not exist', [
+    throw new ValidationError('Some menu items are unavailable or do not exist in this branch', [
       { field: 'items', message: 'One or more items are unavailable', code: 'ITEM_UNAVAILABLE' },
     ]);
   }
 
-  // Generate order number (Req 7.5)
-  const orderNumber = await generateOrderNumber();
+  const orderNumber = await generateOrderNumber(branchId, branchCode);
 
-  // Create order
   const order = await orderRepo.create({
+    branchId,
     orderNumber,
-    tableId,
+    orderType,
+    tableId: resolvedTableId,
     waiterId,
     status: 'pending',
     idempotencyKey: idempotencyKey || undefined,
     createdBy: waiterId,
   });
 
-  // Create order items with snapshots
   const orderItems = await orderItemRepo.createMany(
     items.map((item, idx) => ({
+      branchId,
       orderId: order._id,
       menuItemId: item.menuItemId,
       menuItemSnapshot: {
@@ -81,25 +74,21 @@ if (activeOrder) {
     }))
   );
 
-  // Link items to order
-  await orderRepo.updateById(order._id, { $set: { items: orderItems.map((i) => i._id) } });
+  await orderRepo.updateById(order._id, { $set: { items: orderItems.map((i) => i._id) } }, branchId);
 
-  // Update table to occupied (Req 4.2)
-  await tableRepo.updateStatus(tableId, 'occupied');
-  emitEvent('table:status_changed', { tableId, status: 'occupied' });
+  if (resolvedTableId) {
+    await tableRepo.updateStatus(resolvedTableId, 'occupied', branchId);
+    emitToBranch(branchId, 'table:status_changed', { tableId: resolvedTableId, status: 'occupied' });
+  }
 
-  const populated = await populateAndReturn(order._id);
-
-  // Emit order:new to kitchen/waiter/admin (Req 7.2)
-  emitEvent('order:new', { order: populated });
+  const populated = await populateAndReturn(order._id, branchId);
+  emitToBranch(branchId, 'order:new', { order: populated });
 
   return populated;
 };
 
-// ─── Add Items ────────────────────────────────────────────────────────────────
-
-const addItemsToOrder = async (orderId, { items }, userId) => {
-  const order = await orderRepo.findById(orderId);
+const addItemsToOrder = async (orderId, { items }, userId, branchId) => {
+  const order = await orderRepo.findById(orderId, branchId);
   if (!order) throw new NotFoundError('Order');
 
   const allowedStatuses = ['pending', 'accepted', 'preparing', 'ready', 'served'];
@@ -107,16 +96,17 @@ const addItemsToOrder = async (orderId, { items }, userId) => {
     throw new ConflictError(`Cannot add items to an order with status '${order.status}'`);
   }
 
-  const menuItems = await Promise.all(items.map((i) => menuItemRepo.findById(i.menuItemId)));
+  const menuItems = await Promise.all(items.map((i) => menuItemRepo.findById(i.menuItemId, branchId)));
   const invalid = items.filter((_, idx) => !menuItems[idx] || !menuItems[idx].available);
   if (invalid.length > 0) {
-    throw new ValidationError('Some menu items are unavailable', [
+    throw new ValidationError('Some menu items are unavailable in this branch', [
       { field: 'items', message: 'One or more items are unavailable', code: 'ITEM_UNAVAILABLE' },
     ]);
   }
 
   const newItems = await orderItemRepo.createMany(
     items.map((item, idx) => ({
+      branchId,
       orderId: order._id,
       menuItemId: item.menuItemId,
       menuItemSnapshot: {
@@ -131,66 +121,66 @@ const addItemsToOrder = async (orderId, { items }, userId) => {
   );
 
   const runningStatus = order.status === 'served' ? 'pending' : order.status;
-  await orderRepo.updateById(orderId, {
-    $push: { items: { $each: newItems.map((i) => i._id) } },
-    $set: { status: runningStatus, updatedBy: userId },
-  });
+  await orderRepo.updateById(
+    orderId,
+    {
+      $push: { items: { $each: newItems.map((i) => i._id) } },
+      $set: { status: runningStatus, updatedBy: userId },
+    },
+    branchId
+  );
 
   if (order.status === 'served') {
-    const tableId = order.tableId?._id?.toString?.() || order.tableId?.toString?.() || order.tableId;
-    await tableRepo.updateStatus(tableId, 'occupied');
-    emitEvent('table:status_changed', { tableId, status: 'occupied' });
+    const tableId = getTableId(order.tableId);
+    if (tableId) {
+      await tableRepo.updateStatus(tableId, 'occupied', branchId);
+      emitToBranch(branchId, 'table:status_changed', { tableId, status: 'occupied' });
+    }
   }
 
-  const populated = await populateAndReturn(orderId);
-  emitEvent('order:updated', { orderId, changes: populated });
+  const populated = await populateAndReturn(orderId, branchId);
+  emitToBranch(branchId, 'order:updated', { orderId, changes: populated });
   return populated;
 };
 
-// ─── Update Item Quantity ─────────────────────────────────────────────────────
-
-const updateOrderItemQuantity = async (orderId, itemId, { quantity }, userId) => {
-  const order = await orderRepo.findById(orderId);
+const updateOrderItemQuantity = async (orderId, itemId, { quantity }, userId, branchId) => {
+  const order = await orderRepo.findById(orderId, branchId);
   if (!order) throw new NotFoundError('Order');
 
   const item = await orderItemRepo.findById(itemId);
-  if (!item) throw new NotFoundError('Order item');
+  if (!item || item.orderId.toString() !== order._id.toString()) throw new NotFoundError('Order item');
 
   if (item.status !== 'pending') {
     throw new ConflictError('Cannot update quantity of an item that has already been accepted');
   }
 
   await orderItemRepo.updateById(itemId, { $set: { quantity } });
-  await orderRepo.updateById(orderId, { $set: { updatedBy: userId } });
+  await orderRepo.updateById(orderId, { $set: { updatedBy: userId } }, branchId);
 
-  return populateAndReturn(orderId);
+  return populateAndReturn(orderId, branchId);
 };
 
-// ─── Cancel Order Item ────────────────────────────────────────────────────────
-
-const cancelOrderItem = async (orderId, itemId, userId) => {
-  const order = await orderRepo.findById(orderId);
+const cancelOrderItem = async (orderId, itemId, userId, branchId) => {
+  const order = await orderRepo.findById(orderId, branchId);
   if (!order) throw new NotFoundError('Order');
 
   const item = await orderItemRepo.findById(itemId);
-  if (!item) throw new NotFoundError('Order item');
+  if (!item || item.orderId.toString() !== order._id.toString()) throw new NotFoundError('Order item');
 
   if (item.status !== 'pending') {
     throw new ConflictError('Can only cancel items with status pending');
   }
 
   await orderItemRepo.updateById(itemId, { $set: { status: 'cancelled' } });
-  await orderRepo.updateById(orderId, { $set: { updatedBy: userId } });
+  await orderRepo.updateById(orderId, { $set: { updatedBy: userId } }, branchId);
 
-  emitEvent('order:item_cancelled', { orderId, itemId, status: 'cancelled' });
+  emitToBranch(branchId, 'order:item_cancelled', { orderId, itemId, status: 'cancelled' });
 
-  return populateAndReturn(orderId);
+  return populateAndReturn(orderId, branchId);
 };
 
-// ─── Update Order Status ──────────────────────────────────────────────────────
-
-const updateOrderStatus = async (orderId, { status: newStatus, reason }, userId) => {
-  const order = await orderRepo.findById(orderId);
+const updateOrderStatus = async (orderId, { status: newStatus, reason }, userId, branchId) => {
+  const order = await orderRepo.findById(orderId, branchId);
   if (!order) throw new NotFoundError('Order');
 
   const validNext = VALID_TRANSITIONS[order.status] || [];
@@ -210,34 +200,32 @@ const updateOrderStatus = async (orderId, { status: newStatus, reason }, userId)
     if (reason) updateFields.cancellationReason = reason;
   }
 
-  await orderRepo.updateById(orderId, { $set: updateFields });
+  await orderRepo.updateById(orderId, { $set: updateFields }, branchId);
 
-  // Side effects
   if (newStatus === 'cancelled') {
     const tableId = getTableId(order.tableId);
-    const activeOrders = await orderRepo.findActiveByTableId(tableId);
-    if (activeOrders.length === 0) {
-      await tableRepo.updateStatus(tableId, 'available');
-      emitEvent('table:status_changed', { tableId, status: 'available' });
+    if (tableId) {
+      const activeOrders = await orderRepo.findActiveByTableId(tableId, branchId);
+      if (activeOrders.length === 0) {
+        await tableRepo.updateStatus(tableId, 'available', branchId);
+        emitToBranch(branchId, 'table:status_changed', { tableId, status: 'available' });
+      }
     }
   }
 
-  const populated = await populateAndReturn(orderId);
-  emitEvent('order:status_changed', { orderId, status: newStatus, updatedAt: new Date() });
+  const populated = await populateAndReturn(orderId, branchId);
+  emitToBranch(branchId, 'order:status_changed', { orderId, status: newStatus, updatedAt: new Date() });
   return populated;
 };
 
-// ─── Split Order ──────────────────────────────────────────────────────────────
-
-const splitOrder = async (orderId, { itemIds }, userId) => {
-  const order = await orderRepo.findById(orderId);
+const splitOrder = async (orderId, { itemIds }, userId, branchId, branchCode = '') => {
+  const order = await orderRepo.findById(orderId, branchId);
   if (!order) throw new NotFoundError('Order');
 
   if (!['pending', 'accepted'].includes(order.status)) {
     throw new ConflictError(`Cannot split an order with status '${order.status}'`);
   }
 
-  // Validate item IDs belong to this order
   const orderItemIds = order.items.map((i) => i._id.toString());
   const invalid = itemIds.filter((id) => !orderItemIds.includes(id));
   if (invalid.length > 0) {
@@ -246,104 +234,92 @@ const splitOrder = async (orderId, { itemIds }, userId) => {
     ]);
   }
 
-  // Create new child order
-  const newOrderNumber = await generateOrderNumber();
+  const newOrderNumber = await generateOrderNumber(branchId, branchCode);
   const newOrder = await orderRepo.create({
+    branchId,
     orderNumber: newOrderNumber,
-    tableId: order.tableId,
+    orderType: order.orderType || 'dine_in',
+    tableId: order.tableId || null,
     waiterId: order.waiterId,
     status: 'pending',
     parentOrderId: order._id,
     createdBy: userId,
   });
 
-  // Move items to new order
-  await orderItemRepo.findByOrderId(orderId); // ensure loaded
+  await orderItemRepo.findByOrderId(orderId);
   await Promise.all(
     itemIds.map((itemId) =>
       orderItemRepo.updateById(itemId, { $set: { orderId: newOrder._id } })
     )
   );
 
-  // Update parent order items list
   const remainingItemIds = orderItemIds.filter((id) => !itemIds.includes(id));
-  await orderRepo.updateById(orderId, {
-    $set: { items: remainingItemIds, updatedBy: userId },
-  });
-
-  // Set new order items
-  await orderRepo.updateById(newOrder._id, { $set: { items: itemIds } });
+  await orderRepo.updateById(orderId, { $set: { items: remainingItemIds, updatedBy: userId } }, branchId);
+  await orderRepo.updateById(newOrder._id, { $set: { items: itemIds } }, branchId);
 
   const [updatedParent, updatedChild] = await Promise.all([
-    populateAndReturn(orderId),
-    populateAndReturn(newOrder._id),
+    populateAndReturn(orderId, branchId),
+    populateAndReturn(newOrder._id, branchId),
   ]);
 
-  emitEvent('order:new', { order: updatedChild });
-  emitEvent('order:updated', { orderId, changes: updatedParent });
-  emitEvent('order:split', { originalOrderId: orderId, newOrderId: newOrder._id.toString() });
+  emitToBranch(branchId, 'order:new', { order: updatedChild });
+  emitToBranch(branchId, 'order:updated', { orderId, changes: updatedParent });
+  emitToBranch(branchId, 'order:split', { originalOrderId: orderId, newOrderId: newOrder._id.toString() });
 
   return { originalOrder: updatedParent, newOrder: updatedChild };
 };
 
-// ─── Cancel Order ─────────────────────────────────────────────────────────────
-
-const cancelOrder = async (orderId, { reason }, userId, userRole) => {
-  const order = await orderRepo.findById(orderId);
+const cancelOrder = async (orderId, { reason }, userId, userRole, branchId) => {
+  const order = await orderRepo.findById(orderId, branchId);
   if (!order) throw new NotFoundError('Order');
 
-  const cancellableByWaiter = ['pending', 'accepted'];
-  const cancellableByAdmin = ['pending', 'accepted', 'preparing', 'ready', 'served'];
-
-  if (userRole === 'admin') {
-    if (!cancellableByAdmin.includes(order.status)) {
-      throw new ConflictError(`Cannot cancel an order with status '${order.status}'`);
-    }
-  } else {
-    if (!cancellableByWaiter.includes(order.status)) {
-      throw new ConflictError(`Cannot cancel an order with status '${order.status}'`);
-    }
+  const cancellableStatuses = ['pending', 'accepted', 'preparing', 'ready', 'served'];
+  if (!cancellableStatuses.includes(order.status)) {
+    throw new ConflictError(`Cannot cancel an order with status '${order.status}'`);
   }
 
-  await orderRepo.updateById(orderId, {
-    $set: {
-      status: 'cancelled',
-      cancelledAt: new Date(),
-      cancelledBy: userId,
-      cancellationReason: reason,
-      updatedBy: userId,
+  await orderRepo.updateById(
+    orderId,
+    {
+      $set: {
+        status: 'cancelled',
+        cancelledAt: new Date(),
+        cancelledBy: userId,
+        cancellationReason: reason,
+        updatedBy: userId,
+      },
     },
-  });
+    branchId
+  );
 
-  // Free table if no other active orders (Req 10.5)
   const tableId = getTableId(order.tableId);
-  const activeOrders = await orderRepo.findActiveByTableId(tableId);
-  if (activeOrders.length === 0) {
-    await tableRepo.updateStatus(tableId, 'available');
-    emitEvent('table:status_changed', { tableId, status: 'available' });
+  if (tableId) {
+    const activeOrders = await orderRepo.findActiveByTableId(tableId, branchId);
+    if (activeOrders.length === 0) {
+      await tableRepo.updateStatus(tableId, 'available', branchId);
+      emitToBranch(branchId, 'table:status_changed', { tableId, status: 'available' });
+    }
   }
 
-  const populated = await populateAndReturn(orderId);
-  emitEvent('order:cancelled', { orderId, tableId, reason });
+  const populated = await populateAndReturn(orderId, branchId);
+  emitToBranch(branchId, 'order:cancelled', { orderId, tableId, reason });
   return populated;
 };
 
-// ─── List / Get ───────────────────────────────────────────────────────────────
-
-const listOrders = async (query) => {
+const listOrders = async (query, branchId) => {
   const { page, pageSize, skip } = parsePagination(query);
-  const { tableId, status, waiterId, from, to } = query;
-  const { orders, total } = await orderRepo.findAll({ tableId, status, waiterId, from, to, skip, pageSize });
+  const { orderType, tableId, status, waiterId, from, to } = query;
+  const { orders, total } = await orderRepo.findAll({ branchId, orderType, tableId, status, waiterId, from, to, skip, pageSize });
   return { orders, page, pageSize, total };
 };
 
-const getOrderById = async (id) => {
-  const order = await orderRepo.findById(id);
+const getOrderById = async (id, branchId) => {
+  const order = await orderRepo.findById(id, branchId);
   if (!order) throw new NotFoundError('Order');
   return order;
 };
 
-const getActiveOrders = () => orderRepo.findActiveOrders();
+const getActiveOrders = (branchId) => orderRepo.findActiveOrders(branchId);
 
 module.exports = {
   createOrder,

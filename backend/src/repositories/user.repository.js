@@ -14,16 +14,20 @@ const Role = require('../models/Role');
  * @returns {Promise<import('../models/User').default|null>}
  */
 const findByEmail = (email) =>
-  User.findOne({ email: email.toLowerCase().trim(), isDeleted: false }).populate('role');
+  User.findOne({ email: email.toLowerCase().trim(), isDeleted: false })
+    .populate('role')
+    .populate('branchId', 'name code isActive isDeleted');
 
 /**
  * Find a user by their MongoDB ObjectId.
- * Populates the role document.
+ * Populates the role and branch documents.
  * @param {string} id
  * @returns {Promise<import('../models/User').default|null>}
  */
 const findById = (id) =>
-  User.findOne({ _id: id, isDeleted: false }).populate('role');
+  User.findOne({ _id: id, isDeleted: false })
+    .populate('role')
+    .populate('branchId', 'name code isActive isDeleted');
 
 /**
  * Create a new user document.
@@ -118,8 +122,12 @@ const setLockUntil = (id, until) =>
  * @param {number} options.pageSize     - Max documents to return
  * @returns {Promise<{ users: Array, total: number }>}
  */
-const findAll = async ({ role, isActive, skip, pageSize }) => {
+const findAll = async ({ role, isActive, branchId, excludeRoleNames, skip, pageSize }) => {
   const filter = { isDeleted: false };
+
+  if (branchId) {
+    filter.branchId = branchId;
+  }
 
   if (typeof isActive === 'boolean') {
     filter.isActive = isActive;
@@ -134,11 +142,17 @@ const findAll = async ({ role, isActive, skip, pageSize }) => {
       // No matching role → return empty result set
       return { users: [], total: 0 };
     }
+  } else if (Array.isArray(excludeRoleNames) && excludeRoleNames.length > 0) {
+    const excludedRoles = await Role.find({ name: { $in: excludeRoleNames } }).select('_id').lean();
+    if (excludedRoles.length > 0) {
+      filter.role = { $nin: excludedRoles.map((r) => r._id) };
+    }
   }
 
   const [users, total] = await Promise.all([
     User.find(filter)
       .populate('role', 'name permissions')
+      .populate('branchId', 'name code isActive')
       .populate('createdBy', 'name email')
       .skip(skip)
       .limit(pageSize)

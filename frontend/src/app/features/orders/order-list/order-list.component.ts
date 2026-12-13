@@ -7,33 +7,36 @@ import { Subscription } from 'rxjs';
 import { OrderService } from '../order.service';
 import { SocketService } from '../../../core/services/socket.service';
 import { ConfirmDialogComponent } from '../../../shared/components/confirm-dialog/confirm-dialog.component';
+import { KotPrintDialogComponent } from '../../../shared/components/kot-print-dialog/kot-print-dialog.component';
 import { AuthService } from '../../../core/services/auth.service';
+
+const ACTIVE_STATUSES = ['pending', 'accepted', 'preparing', 'ready', 'served'];
 
 @Component({
   selector: 'app-order-list',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  styles: [`
-    .order-page { padding: 24px; }
-    .order-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(320px,100%),1fr)); gap:16px; }
-    @media (max-width: 760px) {
-      .order-page { padding: 12px; }
-      .order-grid { grid-template-columns:minmax(0,1fr); gap:10px; }
-      .order-actions button { flex:1 1 calc(50% - 8px); min-height:44px; }
-      .filter-row { gap:8px !important; }
-      .status-filter { width:min(42vw,160px) !important; }
-    }
-  `],
   templateUrl: './orderlist.html',
+  styleUrls: ['./order-list.component.scss'],
 })
 export class OrderListComponent implements OnInit, OnDestroy {
   orders: any[] = [];
   statusFilter = new FormControl('');
+  orderTypeFilter = new FormControl('');
   role = '';
   private subs: Subscription[] = [];
 
   get filteredOrders(): any[] {
     const s = this.statusFilter.value;
-    return s ? this.orders.filter(o => o.status === s) : this.orders;
+    const t = this.orderTypeFilter.value;
+    return this.orders.filter(o => {
+      const statusOk = !s || (s === 'active' ? ACTIVE_STATUSES.includes(o.status) : o.status === s);
+      const typeOk = !t || (o.orderType || 'dine_in') === t;
+      return statusOk && typeOk;
+    });
+  }
+
+  get canPrintKot(): boolean {
+    return ['waiter', 'admin', 'super_admin', 'counter_staff'].includes(this.role);
   }
 
   constructor(
@@ -52,6 +55,7 @@ export class OrderListComponent implements OnInit, OnDestroy {
 
     this.subs.push(
       this.statusFilter.valueChanges.subscribe(() => this.cdr.markForCheck()),
+      this.orderTypeFilter.valueChanges.subscribe(() => this.cdr.markForCheck()),
       this.socketService.connected.subscribe(connected => {
         if (connected) this.load();
       }),
@@ -78,25 +82,31 @@ export class OrderListComponent implements OnInit, OnDestroy {
     });
   }
 
-  updateStatus(order: any, status: string): void {
-    this.orderService.updateStatus(order._id, status).subscribe({
-      next: res => {
-        const updated = (res as any).data;
-        if (updated) this.upsertOrder(updated);
-        else this.mergeOrder(order._id, { status });
-        this.snack.open(`Order ${status}`, 'OK', { duration: 2000 });
-        this.cdr.markForCheck();
-      },
-      error: err => this.snack.open(err.error?.message || 'Failed', 'OK', { duration: 4000 }),
+  isActiveOrder(order: any): boolean {
+    return ACTIVE_STATUSES.includes(order.status);
+  }
+
+  openOrder(order: any): void {
+    if (!this.isActiveOrder(order)) return;
+    this.router.navigate(['/orders/new'], { queryParams: { orderId: order._id } });
+  }
+
+  printKot(order: any, event?: Event): void {
+    event?.stopPropagation();
+    this.dialog.open(KotPrintDialogComponent, {
+      width: '400px',
+      maxWidth: 'calc(100vw - 32px)',
+      data: { order },
     });
   }
 
   canCancel(order: any): boolean {
-    if (this.role === 'admin') return !['completed', 'cancelled'].includes(order.status);
-    return ['pending', 'accepted'].includes(order.status);
+    if (!['waiter', 'admin', 'super_admin', 'counter_staff'].includes(this.role)) return false;
+    return ACTIVE_STATUSES.includes(order.status);
   }
 
-  cancelOrder(order: any): void {
+  cancelOrder(order: any, event?: Event): void {
+    event?.stopPropagation();
     const ref = this.dialog.open(ConfirmDialogComponent, {
       data: { title: 'Cancel Order', message: `Cancel order ${order.orderNumber}?`, confirmLabel: 'Cancel Order' },
     });
@@ -116,18 +126,24 @@ export class OrderListComponent implements OnInit, OnDestroy {
     });
   }
 
-  generateBill(order: any): void {
-    // Use Angular Router to avoid losing the in-memory access token
-    import('@angular/router').then(() => {});
+  generateBill(order: any, event?: Event): void {
+    event?.stopPropagation();
     this.router.navigate(['/billing', 'generate'], { queryParams: { orderId: order._id } });
   }
 
   statusColor(status: string): string {
     const colors: Record<string, string> = {
-      pending: '#ff9800', accepted: '#2196f3', preparing: '#e91e63',
-      ready: '#4caf50', served: '#9c27b0', completed: '#009688', cancelled: '#9e9e9e',
+      pending: '#ef6c00', accepted: '#ef6c00', preparing: '#ef6c00',
+      ready: '#ef6c00', served: '#ef6c00', completed: '#00897b', cancelled: '#757575',
     };
-    return colors[status] || '#e0e0e0';
+    return colors[status] || '#bdbdbd';
+  }
+
+  statusCardBg(status: string): string {
+    if (status === 'completed') return '#e6f7f5';
+    if (status === 'cancelled') return '#f1f3f5';
+    if (ACTIVE_STATUSES.includes(status)) return '#fff4e5';
+    return '#ffffff';
   }
 
   private upsertOrder(order: any): void {

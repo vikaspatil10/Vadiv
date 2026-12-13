@@ -9,7 +9,7 @@ const roleSchema = new mongoose.Schema(
       unique: true,
       trim: true,
       lowercase: true,
-      enum: ['admin', 'waiter', 'chef', 'counter_staff'],
+      enum: ['super_admin', 'admin', 'waiter', 'chef', 'counter_staff'],
     },
     permissions: [{ type: String, trim: true }],
   },

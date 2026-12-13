@@ -37,6 +37,7 @@ const createUserSchema = Joi.object({
   phone: Joi.string().trim().max(20).optional().allow('').messages({
     'string.max': 'Phone must not exceed 20 characters',
   }),
+  branchId: Joi.string().pattern(/^[a-f\d]{24}$/i).optional().allow(null, ''),
 });
 
 /**
@@ -61,6 +62,7 @@ const updateUserSchema = Joi.object({
     .messages({
       'string.pattern.base': 'Role must be a valid ID',
     }),
+  branchId: Joi.string().pattern(/^[a-f\d]{24}$/i).optional().allow(null, ''),
 }).min(1).messages({
   'object.min': 'At least one field must be provided for update',
 });
@@ -82,6 +84,7 @@ const listUsersQuerySchema = Joi.object({
   pageSize: Joi.number().integer().min(1).max(100).optional().default(20),
   role: Joi.string().trim().optional(),
   isActive: Joi.boolean().optional(),
+  branchId: Joi.string().pattern(/^[a-f\d]{24}$/i).optional(),
 });
 
 module.exports = {

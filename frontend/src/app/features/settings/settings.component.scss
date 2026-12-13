@@ -6,7 +6,6 @@
   border-radius: 8px;
   box-shadow: 0 2px 8px rgba(0,0,0,0.08);
 }
-mat-form-field {
-  width: 100%;
-  margin-bottom: 16px;
+::ng-deep .page-container .mat-mdc-form-field-subscript-wrapper {
+  display: none;
 }

@@ -1,5 +1,5 @@
- <div style="max-width:860px;margin:24px auto;padding:0 16px">
-      <h2 style="margin-bottom:24px;color:#1a237e">
+    <div class="page-container" style="max-width:860px;margin:0 auto">
+      <h2 style="margin:0 0 20px;color:#1a237e">
         <mat-icon style="vertical-align:middle;margin-right:8px">settings</mat-icon>
         Restaurant Settings
       </h2>
@@ -9,29 +9,29 @@
       <ng-container *ngIf="!loading">
 
         <!-- Restaurant Info -->
-        <mat-card style="margin-bottom:20px; padding: 12px;">
+        <mat-card style="margin-bottom:20px; padding: 16px;">
           <mat-card-title style="font-size:15px;margin-bottom:16px;display:flex;align-items:center;gap:8px">
             <mat-icon>store</mat-icon> Restaurant Information
           </mat-card-title>
           <form [formGroup]="infoForm">
-            <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:flex-start">
-              <mat-form-field appearance="outline" style="flex:1;min-width:220px">
+            <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:flex-start;margin-bottom: 18px;">
+              <mat-form-field appearance="outline" style="flex:1 1 200px;min-width:0">
                 <mat-label>Restaurant Name</mat-label>
                 <input matInput formControlName="restaurantName">
               </mat-form-field>
-              <mat-form-field appearance="outline" style="width:120px">
+              <mat-form-field appearance="outline" style="flex:0 1 120px;min-width:100px">
                 <mat-label>Currency</mat-label>
                 <input matInput formControlName="currencySymbol">
               </mat-form-field>
             </div>
-            <div style="display:flex;gap:12px;align-items:flex-start">
-              <mat-form-field appearance="outline" style="flex:1">
+            <div style="display:flex;gap:12px;align-items:flex-start;margin-bottom: 12px;">
+              <mat-form-field appearance="outline" style="flex:1;min-width:0">
                 <mat-label>Invoice Footer Message</mat-label>
                 <textarea matInput formControlName="invoiceFooter" rows="2"></textarea>
               </mat-form-field>
             </div>
             <div style="display:flex;gap:8px;margin-top:4px">
-              <button mat-raised-button color="primary" (click)="saveInfo()" [disabled]="saving">
+              <button mat-raised-button color="primary" (click)="saveInfo()" [disabled]="saving" style="min-height:44px">
                 <mat-icon>save</mat-icon> {{ saving ? 'Saving…' : 'Save Info' }}
               </button>
             </div>
@@ -39,18 +39,17 @@
         </mat-card>
 
         <!-- Billing & Tax -->
-        <mat-card style="margin-bottom:20px; padding: 12px;">
+        <mat-card style="margin-bottom:20px; padding: 16px;">
           <mat-card-title style="font-size:15px;margin-bottom:16px;display:flex;align-items:center;gap:8px">
             <mat-icon>payments</mat-icon> Billing & Tax
           </mat-card-title>
           <form [formGroup]="billingForm">
-            <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">
-              <mat-form-field appearance="outline" style="width:220px">
+            <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:12px">
+              <mat-form-field appearance="outline" style="flex:1 1 200px;max-width:260px;min-width:0">
                 <mat-label>Max Discount Allowed (%)</mat-label>
                 <input matInput type="number" formControlName="maxDiscountPercentage" min="0" max="100">
-                <!-- <mat-hint>0–100. Applied as cap on all bills.</mat-hint> -->
               </mat-form-field>
-              <button mat-raised-button color="primary" (click)="saveDiscount()" [disabled]="saving" style="margin-bottom:22px">
+              <button mat-raised-button color="primary" (click)="saveDiscount()" [disabled]="saving" style="min-height:44px">
                 <mat-icon>save</mat-icon> Save
               </button>
             </div>
@@ -69,10 +68,11 @@
 
         <!-- All Settings Table -->
         <mat-card>
-          <mat-card-title style="font-size:15px;margin-bottom:16px;display:flex;align-items:center;gap:8px; padding: 12px;">
+          <mat-card-title style="font-size:15px;margin-bottom:8px;display:flex;align-items:center;gap:8px; padding: 16px 16px 8px;">
             <mat-icon>tune</mat-icon> All Settings
           </mat-card-title>
-          <mat-table [dataSource]="settings">
+          <div class="table-scroll">
+          <mat-table [dataSource]="settings" style="min-width:580px">
             <ng-container matColumnDef="key">
               <mat-header-cell *matHeaderCellDef style="font-weight:700;max-width:220px">Key</mat-header-cell>
               <mat-cell *matCellDef="let s" style="font-family:monospace;font-size:12px;max-width:220px;color:#1565c0">
@@ -96,6 +96,7 @@
             <mat-header-row *matHeaderRowDef="cols"></mat-header-row>
             <mat-row *matRowDef="let row; columns: cols"></mat-row>
           </mat-table>
+          </div>
         </mat-card>
 
       </ng-container>

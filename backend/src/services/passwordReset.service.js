@@ -1,15 +1,24 @@
 'use strict';
-
 const bcrypt = require('bcryptjs');
 const User = require('../models/User');
 const auditLog = require('./auditLog.service');
-const { NotFoundError } = require('../utils/errors');
+const { NotFoundError, AuthorizationError } = require('../utils/errors');
 
 const BCRYPT_COST = 12;
 
-const resetPassword = async (targetUserId, password, requestedBy) => {
+const resetPassword = async (targetUserId, password, actor) => {
   const user = await User.findOne({ _id: targetUserId, isDeleted: false }).populate('role');
   if (!user) throw new NotFoundError('User');
+
+  if (actor.role !== 'super_admin') {
+    if (user.role?.name === 'super_admin') {
+      throw new AuthorizationError('Cannot reset super admin password');
+    }
+    const targetBranchId = user.branchId?.toString() || null;
+    if (!actor.branchId || targetBranchId !== actor.branchId) {
+      throw new NotFoundError('User');
+    }
+  }
 
   user.passwordHash = await bcrypt.hash(password, BCRYPT_COST);
   user.refreshTokens = [];
@@ -18,8 +27,9 @@ const resetPassword = async (targetUserId, password, requestedBy) => {
   await user.save();
 
   auditLog.log({
-    actorId: requestedBy,
-    actorRole: 'admin',
+    branchId: user.branchId || null,
+    actorId: actor.id,
+    actorRole: actor.role,
     actionType: 'USER_PASSWORD_RESET',
     resourceType: 'user',
     resourceId: user._id,

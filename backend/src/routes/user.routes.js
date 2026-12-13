@@ -1,6 +1,7 @@
 'use strict';
 const express = require('express');
 const {
+  listRolesHandler,
   listUsersHandler,
   createUserHandler,
   getUserHandler,
@@ -23,71 +24,13 @@ const { passwordResetLimiter } = require('../middlewares/rateLimiter');
 
 const router = express.Router();
 
-/**
- * All user management endpoints require authentication and the 'users:read'
- * or 'users:create' / 'users:update' / 'users:delete' permission (Admin only).
- *
- * The authenticate middleware is applied globally here; individual routes
- * apply the specific permission check via authorize().
- *
- * Requirements: 2.4, 3.1 – 3.6
- */
+// MUST be before /:id
+router.get('/roles', authenticate, authorize('roles:read'), listRolesHandler);
 
-/**
- * GET /api/v1/users
- * List users (paginated, filterable by role and isActive).
- * Requires: users:read
- * Requirement: 3.6
- */
-router.get(
-  '/',
-  authenticate,
-  authorize('users:read'),
-  validate(listUsersQuerySchema, 'query'),
-  listUsersHandler
-);
-
-/**
- * POST /api/v1/users
- * Create a new user account.
- * Requires: users:create
- * Requirements: 2.8, 3.1, 3.2
- */
-router.post(
-  '/',
-  authenticate,
-  authorize('users:create'),
-  validate(createUserSchema),
-  createUserHandler
-);
-
-/**
- * GET /api/v1/users/:id
- * Get a single user by ID.
- * Requires: users:read
- * Requirement: 3.1
- */
-router.get(
-  '/:id',
-  authenticate,
-  authorize('users:read'),
-  getUserHandler
-);
-
-/**
- * PUT /api/v1/users/:id
- * Update a user's name, email, phone, and/or role.
- * Requires: users:update
- * Requirement: 3.3
- */
-router.put(
-  '/:id',
-  authenticate,
-  authorize('users:update'),
-  validate(updateUserSchema),
-  updateUserHandler
-);
-
+router.get('/', authenticate, authorize('users:read'), validate(listUsersQuerySchema, 'query'), listUsersHandler);
+router.post('/', authenticate, authorize('users:create'), validate(createUserSchema), createUserHandler);
+router.get('/:id', authenticate, authorize('users:read'), getUserHandler);
+router.put('/:id', authenticate, authorize('users:update'), validate(updateUserSchema), updateUserHandler);
 router.post(
   '/:id/password-reset',
   authenticate,
@@ -97,31 +40,7 @@ router.post(
   validate(resetUserPasswordSchema),
   resetUserPasswordHandler
 );
-
-/**
- * PATCH /api/v1/users/:id/deactivate
- * Deactivate a user account.
- * Requires: users:update
- * Requirement: 3.4
- */
-router.patch(
-  '/:id/deactivate',
-  authenticate,
-  authorize('users:update'),
-  deactivateUserHandler
-);
-
-/**
- * DELETE /api/v1/users/:id
- * Soft-delete a user account.
- * Requires: users:delete
- * Requirement: 3.5
- */
-router.delete(
-  '/:id',
-  authenticate,
-  authorize('users:delete'),
-  deleteUserHandler
-);
+router.patch('/:id/deactivate', authenticate, authorize('users:update'), deactivateUserHandler);
+router.delete('/:id', authenticate, authorize('users:delete'), deleteUserHandler);
 
 module.exports = router;

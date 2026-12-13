@@ -1,10 +1,10 @@
 'use strict';
 const express = require('express');
-const { loginHandler, refreshHandler, logoutHandler } = require('../controllers/auth.controller');
-const { loginSchema, refreshSchema, logoutSchema } = require('../validators/auth.validator');
+const { loginHandler, refreshHandler, logoutHandler, changePasswordHandler } = require('../controllers/auth.controller');
+const { loginSchema, refreshSchema, logoutSchema, changePasswordSchema } = require('../validators/auth.validator');
 const validate = require('../middlewares/validate');
 const authenticate = require('../middlewares/authenticate');
-const { authLimiter } = require('../middlewares/rateLimiter');
+const { authLimiter, passwordResetLimiter } = require('../middlewares/rateLimiter');
 
 const router = express.Router();
 
@@ -29,5 +29,6 @@ router.post('/refresh', authLimiter, validate(refreshSchema), refreshHandler);
  * Requirement: 1.6
  */
 router.post('/logout', authenticate, validate(logoutSchema), logoutHandler);
+router.post('/change-password', authenticate, passwordResetLimiter, validate(changePasswordSchema), changePasswordHandler);
 
 module.exports = router;

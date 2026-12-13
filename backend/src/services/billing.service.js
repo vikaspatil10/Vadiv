@@ -3,40 +3,41 @@ const billRepo = require('../repositories/bill.repository');
 const transactionRepo = require('../repositories/transaction.repository');
 const orderRepo = require('../repositories/order.repository');
 const tableRepo = require('../repositories/table.repository');
+const branchRepo = require('../repositories/branch.repository');
 const { generateInvoiceNumber } = require('../utils/invoiceNumber');
-const { getIO } = require('../sockets/io');
+const { emitToBranch } = require('../sockets/io');
 const { NotFoundError, ConflictError, ValidationError } = require('../utils/errors');
 const Setting = require('../models/Setting');
 
-const emitEvent = (event, payload) => {
-  const io = getIO();
-  if (io) io.emit(event, payload);
+const computeDiscountAmount = (grossTotal, discountType, discountValue, maxDiscountPct) => {
+  if (discountType === 'percentage') {
+    const pct = Math.min(Math.max(0, Number(discountValue) || 0), maxDiscountPct);
+    return (grossTotal * pct) / 100;
+  }
+  if (discountType === 'fixed') {
+    const maxFixed = (grossTotal * maxDiscountPct) / 100;
+    return Math.min(Math.max(0, Number(discountValue) || 0), maxFixed);
+  }
+  return 0;
 };
 
-// ─── Generate Bill ────────────────────────────────────────────────────────────
-
-/**
- * Generate a bill for a served order. Requirements: 13.1–13.6
- */
-const generateBill = async ({ orderId, discountType = 'none', discountValue = 0 }, createdBy) => {
-  const order = await orderRepo.findById(orderId);
+const generateBill = async ({ orderId, discountType = 'none', discountValue = 0 }, createdBy, branchId, branchCode = '') => {
+  const order = await orderRepo.findById(orderId, branchId);
   if (!order) throw new NotFoundError('Order');
 
-  if (order.status !== 'served') {
-    throw new ConflictError(`Cannot generate bill for an order with status '${order.status}'. Order must be 'served'.`);
+  const billableStatuses = ['pending', 'accepted', 'preparing', 'ready', 'served'];
+  if (!billableStatuses.includes(order.status)) {
+    throw new ConflictError(`Cannot generate bill for an order with status '${order.status}'.`);
   }
 
-  // Check if bill already exists
-  const existing = await billRepo.findByOrderId(orderId);
+  const existing = await billRepo.findByOrderId(orderId, branchId);
   if (existing && existing.status !== 'cancelled') {
     throw new ConflictError('A bill already exists for this order');
   }
 
-  // Get max discount setting
-  const maxDiscountSetting = await Setting.findOne({ key: 'maxDiscountPercentage' }).lean();
+  const maxDiscountSetting = await Setting.findOne({ branchId, key: 'maxDiscountPercentage' }).lean();
   const maxDiscountPct = maxDiscountSetting?.value ?? 50;
 
-  // Compute line items from order items
   const activeItems = (Array.isArray(order.items) ? order.items : []).filter((i) => i && i.status !== 'cancelled');
   if (activeItems.length === 0) {
     throw new ValidationError('Order has no active items to bill', []);
@@ -60,7 +61,6 @@ const generateBill = async ({ orderId, discountType = 'none', discountValue = 0 
   const subtotal = billItems.reduce((s, i) => s + i.lineTotal, 0);
   const totalGst = billItems.reduce((s, i) => s + i.gstAmount, 0);
 
-  // GST breakdown by rate
   const gstMap = {};
   billItems.forEach((i) => {
     const key = String(i.gstRate);
@@ -70,24 +70,17 @@ const generateBill = async ({ orderId, discountType = 'none', discountValue = 0 
   });
   const gstBreakdown = Object.values(gstMap);
 
-  // Compute discount
   const grossTotal = subtotal + totalGst;
-  let discountAmount = 0;
-  if (discountType === 'percentage') {
-    const pct = Math.min(discountValue, maxDiscountPct);
-    discountAmount = (grossTotal * pct) / 100;
-  } else if (discountType === 'fixed') {
-    const maxFixed = (grossTotal * maxDiscountPct) / 100;
-    discountAmount = Math.min(discountValue, maxFixed);
-  }
-
+  const discountAmount = computeDiscountAmount(grossTotal, discountType, discountValue, maxDiscountPct);
   const grandTotal = Math.max(0, grossTotal - discountAmount);
-  const invoiceNumber = await generateInvoiceNumber();
+  const invoiceNumber = await generateInvoiceNumber(branchId, branchCode);
 
-  const bill = await billRepo.create({
+  const billPayload = {
+    branchId,
     invoiceNumber,
     orderId,
-    tableId: order.tableId,
+    orderType: order.orderType || 'dine_in',
+    tableId: order.tableId || null,
     items: billItems,
     subtotal,
     gstBreakdown,
@@ -97,134 +90,186 @@ const generateBill = async ({ orderId, discountType = 'none', discountValue = 0 
     discountAmount,
     grandTotal,
     status: 'unpaid',
+    cancellationReason: undefined,
     createdBy,
-  });
+    updatedBy: createdBy,
+  };
 
-  return billRepo.findById(bill._id);
+  if (existing && existing.status === 'cancelled') {
+    await billRepo.updateById(existing._id, { $set: billPayload }, branchId);
+    return billRepo.findById(existing._id, branchId);
+  }
+
+  const bill = await billRepo.create(billPayload);
+
+  return billRepo.findById(bill._id, branchId);
 };
 
-// ─── Record Payment ───────────────────────────────────────────────────────────
+const updateDiscount = async (billId, { discountType = 'none', discountValue = 0 }, updatedBy, branchId) => {
+  const bill = await billRepo.findById(billId, branchId);
+  if (!bill) throw new NotFoundError('Bill');
 
-/**
- * Record one or more payment transactions. Requirements: 14.1–14.6
- */
-const recordPayment = async (billId, { transactions }, recordedBy) => {
-  const bill = await billRepo.findById(billId);
+  if (bill.status !== 'unpaid') {
+    throw new ConflictError(`Cannot update discount for a bill with status '${bill.status}'`);
+  }
+
+  const maxDiscountSetting = await Setting.findOne({ branchId, key: 'maxDiscountPercentage' }).lean();
+  const maxDiscountPct = maxDiscountSetting?.value ?? 50;
+
+  const grossTotal = (Number(bill.subtotal) || 0) + (Number(bill.totalGst) || 0);
+  const cleanValue = discountType === 'none' ? 0 : Math.max(0, Number(discountValue) || 0);
+  const discountAmount = computeDiscountAmount(grossTotal, discountType, cleanValue, maxDiscountPct);
+  const grandTotal = Math.max(0, grossTotal - discountAmount);
+
+  await billRepo.updateById(
+    billId,
+    {
+      $set: {
+        discountType,
+        discountValue: cleanValue,
+        discountAmount,
+        grandTotal,
+        updatedBy,
+      },
+    },
+    branchId
+  );
+
+  return billRepo.findById(billId, branchId);
+};
+
+const recordPayment = async (billId, { transactions }, recordedBy, branchId) => {
+  const bill = await billRepo.findById(billId, branchId);
   if (!bill) throw new NotFoundError('Bill');
 
   if (bill.status !== 'unpaid') {
     throw new ConflictError(`Cannot record payment for a bill with status '${bill.status}'`);
   }
 
-  // Create transaction records
   const txDocs = await Promise.all(
     transactions.map((tx) =>
-      transactionRepo.create({ billId: bill._id, method: tx.method, amount: tx.amount, reference: tx.reference, recordedBy })
+      transactionRepo.create({
+        branchId,
+        billId: bill._id,
+        method: tx.method,
+        amount: tx.amount,
+        reference: tx.reference,
+        recordedBy,
+      })
     )
   );
 
-  // Sum all persisted transactions exactly once.
   const newSum = await transactionRepo.sumByBillId(billId);
 
   const txIds = txDocs.map((t) => t._id);
-  await billRepo.updateById(billId, { $push: { transactions: { $each: txIds } } });
+  await billRepo.updateById(billId, { $push: { transactions: { $each: txIds } } }, branchId);
 
-  // Mark paid once collected payments cover the bill total.
   if (newSum + 0.01 >= bill.grandTotal) {
-    await billRepo.updateById(billId, { $set: { status: 'paid', updatedBy: recordedBy } });
+    await billRepo.updateById(billId, { $set: { status: 'paid', updatedBy: recordedBy } }, branchId);
 
-    // Update order to completed
     const orderId = bill.orderId?._id?.toString?.() || bill.orderId?.toString?.() || bill.orderId;
-    await orderRepo.updateById(orderId, {
-      $set: { status: 'completed', completedAt: new Date(), updatedBy: recordedBy },
-    });
+    await orderRepo.updateById(
+      orderId,
+      { $set: { status: 'completed', completedAt: new Date(), updatedBy: recordedBy } },
+      branchId
+    );
 
-    // Update table to available
-    const tableId = bill.tableId?._id?.toString?.() || bill.tableId?.toString?.() || bill.tableId;
-    await tableRepo.updateStatus(tableId, 'available');
-    emitEvent('table:status_changed', { tableId, status: 'available' });
-    emitEvent('billing:completed', { tableId, billId });
+    const tableId = bill.tableId?._id?.toString?.() || bill.tableId?.toString?.() || bill.tableId || null;
+    if (tableId) {
+      await tableRepo.updateStatus(tableId, 'available', branchId);
+      emitToBranch(branchId, 'table:status_changed', { tableId, status: 'available' });
+    }
+    emitToBranch(branchId, 'billing:completed', { tableId, billId });
   }
 
-  return billRepo.findById(billId);
+  return billRepo.findById(billId, branchId);
 };
 
-// ─── Cancel Bill ──────────────────────────────────────────────────────────────
-
-const cancelBill = async (billId, { reason }, userId) => {
-  const bill = await billRepo.findById(billId);
+const cancelBill = async (billId, { reason }, userId, branchId) => {
+  const bill = await billRepo.findById(billId, branchId);
   if (!bill) throw new NotFoundError('Bill');
 
   if (bill.status !== 'unpaid') {
     throw new ConflictError(`Cannot cancel a bill with status '${bill.status}'`);
   }
 
-  await billRepo.updateById(billId, {
-    $set: { status: 'cancelled', cancellationReason: reason, updatedBy: userId },
-  });
+  await billRepo.updateById(
+    billId,
+    { $set: { status: 'cancelled', cancellationReason: reason, updatedBy: userId } },
+    branchId
+  );
 
-  // Revert order to served (Req 15.4)
-  await orderRepo.updateById(bill.orderId._id || bill.orderId, {
-    $set: { status: 'served', updatedBy: userId },
-  });
+  // Revert order to active KOT state
+  await orderRepo.updateById(
+    bill.orderId._id || bill.orderId,
+    { $set: { status: 'pending', updatedBy: userId } },
+    branchId
+  );
 
-  return billRepo.findById(billId);
+  return billRepo.findById(billId, branchId);
 };
 
-// ─── Refund Bill ──────────────────────────────────────────────────────────────
-
-const refundBill = async (billId, { refundAmount, refundReason }, userId) => {
-  const bill = await billRepo.findById(billId);
+const refundBill = async (billId, { refundAmount, refundReason }, userId, branchId) => {
+  const bill = await billRepo.findById(billId, branchId);
   if (!bill) throw new NotFoundError('Bill');
 
   if (bill.status !== 'paid') {
     throw new ConflictError(`Cannot refund a bill with status '${bill.status}'`);
   }
 
-  await billRepo.updateById(billId, {
-    $set: {
-      status: 'refunded',
-      refundAmount,
-      refundReason,
-      refundedBy: userId,
-      refundedAt: new Date(),
-      updatedBy: userId,
+  await billRepo.updateById(
+    billId,
+    {
+      $set: {
+        status: 'refunded',
+        refundAmount,
+        refundReason,
+        refundedBy: userId,
+        refundedAt: new Date(),
+        updatedBy: userId,
+      },
     },
-  });
+    branchId
+  );
 
-  return billRepo.findById(billId);
+  return billRepo.findById(billId, branchId);
 };
 
-// ─── Get Bill ─────────────────────────────────────────────────────────────────
-
-const getBillById = async (id) => {
-  const bill = await billRepo.findById(id);
+const getBillById = async (id, branchId) => {
+  const bill = await billRepo.findById(id, branchId);
   if (!bill) throw new NotFoundError('Bill');
   return bill;
 };
 
-const getBillByOrderId = async (orderId) => {
-  const bill = await billRepo.findByOrderId(orderId);
+const getBillByOrderId = async (orderId, branchId) => {
+  const bill = await billRepo.findByOrderId(orderId, branchId);
   if (!bill) throw new NotFoundError('Bill');
   return bill;
 };
 
-// ─── Receipt Payload ──────────────────────────────────────────────────────────
-
-const getReceiptPayload = async (billId) => {
-  const bill = await billRepo.findById(billId);
+const getReceiptPayload = async (billId, branchId) => {
+  const bill = await billRepo.findById(billId, branchId);
   if (!bill) throw new NotFoundError('Bill');
 
-  const restaurantSetting = await Setting.findOne({ key: 'restaurantName' }).lean();
-  const footerSetting = await Setting.findOne({ key: 'invoiceFooter' }).lean();
-  const currencySetting = await Setting.findOne({ key: 'currencySymbol' }).lean();
+  const [branch, restaurantSetting, footerSetting, currencySetting] = await Promise.all([
+    branchRepo.findById(branchId),
+    Setting.findOne({ branchId, key: 'restaurantName' }).lean(),
+    Setting.findOne({ branchId, key: 'invoiceFooter' }).lean(),
+    Setting.findOne({ branchId, key: 'currencySymbol' }).lean(),
+  ]);
 
   return {
-    restaurantName: restaurantSetting?.value ?? 'Restaurant',
+    restaurantName: restaurantSetting?.value ?? branch?.name ?? 'Restaurant',
+    branchName: branch?.name,
+    branchCode: branch?.code,
+    branchAddress: branch?.address,
+    branchPhone: branch?.phone,
+    branchGstNumber: branch?.gstNumber,
     currencySymbol: currencySetting?.value ?? '',
     invoiceFooter: footerSetting?.value ?? 'Thank you for dining with us!',
     invoiceNumber: bill.invoiceNumber,
-    tableNumber: bill.tableId?.tableNumber,
+    orderType: bill.orderType || 'dine_in',
+    tableNumber: bill.tableId?.tableNumber || null,
     orderNumber: bill.orderId?.orderNumber,
     items: bill.items,
     subtotal: bill.subtotal,
@@ -242,6 +287,7 @@ const getReceiptPayload = async (billId) => {
 
 module.exports = {
   generateBill,
+  updateDiscount,
   recordPayment,
   cancelBill,
   refundBill,

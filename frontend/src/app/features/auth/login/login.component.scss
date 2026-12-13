@@ -1,0 +1,42 @@
+.login-page {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 100dvh;
+  padding: 16px;
+  box-sizing: border-box;
+  background: #f5f5f5;
+}
+
+.login-card {
+  width: 100%;
+  max-width: 380px;
+  padding: clamp(20px, 5vw, 32px);
+  box-sizing: border-box;
+}
+
+.login-title {
+  text-align: center;
+  margin-bottom: 24px;
+}
+
+.full-width {
+  width: 100%;
+}
+
+.password-field {
+  margin-top: 8px;
+}
+
+.error-msg {
+  color: #b3261e;
+  margin: 8px 0;
+  font-size: 13px;
+}
+
+.login-submit {
+  width: 100%;
+  margin-top: 16px;
+  min-height: 44px;
+  font-size: 15px;
+}

@@ -1,31 +1,11 @@
 'use strict';
 const Table = require('../models/Table');
 
-/**
- * Table repository — all Mongoose queries for the tables collection.
- * No business logic here; only data access.
- */
+const findAll = async ({ branchId, status, section, skip, pageSize }) => {
+  const filter = { branchId, isDeleted: false };
 
-/**
- * Find all non-deleted tables with optional filters and pagination.
- *
- * @param {object} options
- * @param {string} [options.status]   - Filter by table status
- * @param {string} [options.section]  - Filter by section label
- * @param {number} options.skip       - Documents to skip
- * @param {number} options.pageSize   - Max documents to return
- * @returns {Promise<{ tables: Array, total: number }>}
- */
-const findAll = async ({ status, section, skip, pageSize }) => {
-  const filter = { isDeleted: false };
-
-  if (status) {
-    filter.status = status;
-  }
-
-  if (section) {
-    filter.section = { $regex: section, $options: 'i' };
-  }
+  if (status) filter.status = status;
+  if (section) filter.section = { $regex: section, $options: 'i' };
 
   const [tables, total] = await Promise.all([
     Table.find(filter)
@@ -41,75 +21,42 @@ const findAll = async ({ status, section, skip, pageSize }) => {
   return { tables, total };
 };
 
-/**
- * Find a single non-deleted table by its ObjectId.
- * @param {string} id
- * @returns {Promise<object|null>}
- */
-const findById = (id) =>
-  Table.findOne({ _id: id, isDeleted: false })
+const findById = (id, branchId) => {
+  const filter = { _id: id, isDeleted: false };
+  if (branchId) filter.branchId = branchId;
+  return Table.findOne(filter)
     .populate('createdBy', 'name email')
     .populate('updatedBy', 'name email')
     .lean();
+};
 
-/**
- * Find a table by its unique tableNumber (excluding soft-deleted).
- * @param {string} tableNumber
- * @returns {Promise<object|null>}
- */
-const findByTableNumber = (tableNumber) =>
-  Table.findOne({ tableNumber, isDeleted: false }).lean();
+const findByTableNumber = (tableNumber, branchId) =>
+  Table.findOne({ branchId, tableNumber, isDeleted: false }).lean();
 
-/**
- * Create a new table document.
- * @param {object} data - fields matching the Table schema
- * @returns {Promise<object>}
- */
 const create = (data) => Table.create(data);
 
-/**
- * Update a table by ID using a MongoDB update expression.
- * Returns the updated document.
- * @param {string} id
- * @param {object} update - MongoDB update operators (e.g. { $set: {...} })
- * @returns {Promise<object|null>}
- */
-const updateById = (id, update) =>
-  Table.findByIdAndUpdate(id, update, { new: true, runValidators: true });
+const updateById = (id, update, branchId) => {
+  const filter = branchId ? { _id: id, branchId, isDeleted: false } : { _id: id };
+  return Table.findOneAndUpdate(filter, update, { new: true, runValidators: true });
+};
 
-/**
- * Soft-delete a table by setting isDeleted=true and deletedAt=now.
- * Does NOT remove the document from the database.
- * @param {string} id
- * @param {string} deletedBy - actor user ObjectId
- * @returns {Promise<object|null>}
- */
-const softDelete = (id, deletedBy) =>
-  Table.findByIdAndUpdate(
-    id,
-    {
-      $set: {
-        isDeleted: true,
-        deletedAt: new Date(),
-        updatedBy: deletedBy,
-      },
-    },
+const softDelete = (id, deletedBy, branchId) => {
+  const filter = branchId ? { _id: id, branchId, isDeleted: false } : { _id: id };
+  return Table.findOneAndUpdate(
+    filter,
+    { $set: { isDeleted: true, deletedAt: new Date(), updatedBy: deletedBy } },
     { new: true }
   );
+};
 
-/**
- * Update only the status field of a table.
- * Used internally by order.service and billing.service.
- * @param {string} id
- * @param {string} status - one of 'available'|'occupied'|'billing'|'reserved'
- * @returns {Promise<object|null>}
- */
-const updateStatus = (id, status) =>
-  Table.findByIdAndUpdate(
-    id,
+const updateStatus = (id, status, branchId) => {
+  const filter = branchId ? { _id: id, branchId, isDeleted: false } : { _id: id };
+  return Table.findOneAndUpdate(
+    filter,
     { $set: { status } },
     { new: true, runValidators: true }
   );
+};
 
 module.exports = {
   findAll,

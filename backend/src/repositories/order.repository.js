@@ -8,17 +8,24 @@ const populateOrder = (query) =>
     .populate('items')
     .populate('cancelledBy', 'name email');
 
-const findById = (id) => populateOrder(Order.findById(id));
+const findById = (id, branchId) => {
+  const filter = branchId ? { _id: id, branchId } : { _id: id };
+  return populateOrder(Order.findOne(filter));
+};
 
-const findByIdempotencyKey = (key) => Order.findOne({ idempotencyKey: key });
+const findByIdempotencyKey = (key, branchId) =>
+  Order.findOne(branchId ? { branchId, idempotencyKey: key } : { idempotencyKey: key });
 
 const create = (data) => Order.create(data);
 
-const updateById = (id, update) =>
-  Order.findByIdAndUpdate(id, update, { new: true, runValidators: true });
+const updateById = (id, update, branchId) => {
+  const filter = branchId ? { _id: id, branchId } : { _id: id };
+  return Order.findOneAndUpdate(filter, update, { new: true, runValidators: true });
+};
 
-const findAll = async ({ tableId, status, waiterId, from, to, skip, pageSize }) => {
-  const filter = {};
+const findAll = async ({ branchId, orderType, tableId, status, waiterId, from, to, skip, pageSize }) => {
+  const filter = { branchId };
+  if (orderType) filter.orderType = orderType;
   if (tableId) filter.tableId = tableId;
   if (status) filter.status = status;
   if (waiterId) filter.waiterId = waiterId;
@@ -36,15 +43,18 @@ const findAll = async ({ tableId, status, waiterId, from, to, skip, pageSize }) 
   return { orders, total };
 };
 
-const findActiveByTableId = (tableId) =>
-  Order.find({
+const findActiveByTableId = (tableId, branchId) => {
+  const filter = {
     tableId,
     status: { $in: ['pending', 'accepted', 'preparing', 'ready', 'served'] },
-  });
+  };
+  if (branchId) filter.branchId = branchId;
+  return Order.find(filter);
+};
 
-const findActiveOrders = () =>
+const findActiveOrders = (branchId) =>
   populateOrder(
-    Order.find({ status: { $in: ['pending', 'accepted', 'preparing'] } }).sort({ createdAt: 1 })
+    Order.find({ branchId, status: { $in: ['pending', 'accepted', 'preparing', 'ready', 'served'] } }).sort({ createdAt: 1 })
   );
 
 module.exports = {

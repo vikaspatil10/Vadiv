@@ -8,18 +8,21 @@ const { createMenuItemSchema, updateMenuItemSchema, listMenuItemsQuerySchema } =
 const validate = require('../middlewares/validate');
 const authenticate = require('../middlewares/authenticate');
 const authorize = require('../middlewares/authorize');
+const requireBranch = require('../middlewares/requireBranch');
 const { uploadMiddleware } = require('../services/menuItem.service');
 
 const router = express.Router();
 
-// POST /upload-image MUST come before /:id routes
-router.post('/upload-image', authenticate, authorize('menu:create'), uploadMiddleware, uploadImageHandler);
+router.use(authenticate, requireBranch);
 
-router.get('/', authenticate, authorize('menu:read'), validate(listMenuItemsQuerySchema, 'query'), listItemsHandler);
-router.post('/', authenticate, authorize('menu:create'), validate(createMenuItemSchema), createItemHandler);
-router.get('/:id', authenticate, authorize('menu:read'), getItemHandler);
-router.put('/:id', authenticate, authorize('menu:update'), validate(updateMenuItemSchema), updateItemHandler);
-router.patch('/:id/availability', authenticate, authorize('menu:update'), toggleAvailabilityHandler);
-router.delete('/:id', authenticate, authorize('menu:delete'), deleteItemHandler);
+// POST /upload-image MUST come before /:id routes
+router.post('/upload-image', authorize('menu:create'), uploadMiddleware, uploadImageHandler);
+
+router.get('/', authorize('menu:read'), validate(listMenuItemsQuerySchema, 'query'), listItemsHandler);
+router.post('/', authorize('menu:create'), validate(createMenuItemSchema), createItemHandler);
+router.get('/:id', authorize('menu:read'), getItemHandler);
+router.put('/:id', authorize('menu:update'), validate(updateMenuItemSchema), updateItemHandler);
+router.patch('/:id/availability', authorize('menu:update'), toggleAvailabilityHandler);
+router.delete('/:id', authorize('menu:delete'), deleteItemHandler);
 
 module.exports = router;

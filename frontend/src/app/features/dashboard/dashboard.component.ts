@@ -3,26 +3,32 @@ import { timer, Subscription, switchMap } from 'rxjs';
 import { DashboardService } from './dashboard.service';
 import { OrderService } from '../orders/order.service';
 import { SocketService } from '../../core/services/socket.service';
+import { AuthService } from '../../core/services/auth.service';
 
 @Component({
   selector: 'app-dashboard',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  templateUrl:'./dashboard.component.html' ,
+  templateUrl: './dashboard.component.html',
+  styleUrls: ['./dashboard.component.scss'],
 })
 export class DashboardComponent implements OnInit, OnDestroy {
   summary: any = null;
   waiterPerf: any[] = [];
   liveOrders: any[] = [];
+  isCounterStaff = false;
   private subs: Subscription[] = [];
 
   constructor(
     private dashService: DashboardService,
     private orderService: OrderService,
     private socketService: SocketService,
+    private authService: AuthService,
     private cdr: ChangeDetectorRef,
   ) {}
 
   ngOnInit(): void {
+    this.isCounterStaff = this.authService.getCurrentUser()?.role === 'counter_staff';
+
     // Auto-refresh summary every 60s
     this.subs.push(
       timer(0, 60000).pipe(switchMap(() => this.dashService.getSummary())).subscribe(res => {
@@ -31,10 +37,12 @@ export class DashboardComponent implements OnInit, OnDestroy {
       }),
     );
 
-    this.dashService.getWaiterPerformance().subscribe(res => {
-      this.waiterPerf = (res.data as any[]) || [];
-      this.cdr.markForCheck();
-    });
+    if (!this.isCounterStaff) {
+      this.dashService.getWaiterPerformance().subscribe(res => {
+        this.waiterPerf = (res.data as any[]) || [];
+        this.cdr.markForCheck();
+      });
+    }
 
     // Load live orders
     this.loadLiveOrders();

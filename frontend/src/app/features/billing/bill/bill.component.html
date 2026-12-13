@@ -1,0 +1,62 @@
+<div class="bill-page" *ngIf="bill">
+  <mat-card class="bill-card">
+    <section class="print-area">
+      <header class="invoice-brand">
+        <h1>{{ restaurantName }}</h1>
+        <p>Tax Invoice</p>
+      </header>
+      <mat-card-title>Invoice {{ bill.invoiceNumber }}</mat-card-title>
+      <mat-card-subtitle>
+        Order {{ bill.orderId?.orderNumber }} ·
+        {{ (bill.orderType === 'parcel' || !bill.tableId) ? 'PARCEL (Takeaway)' : ('Table ' + bill.tableId?.tableNumber) }}
+      </mat-card-subtitle>
+
+      <div class="table-scroll">
+        <mat-table [dataSource]="bill.items" class="bill-table">
+          <ng-container matColumnDef="name"><mat-header-cell *matHeaderCellDef>Item</mat-header-cell><mat-cell *matCellDef="let r">{{ r.name }}</mat-cell></ng-container>
+          <ng-container matColumnDef="qty"><mat-header-cell *matHeaderCellDef>Qty</mat-header-cell><mat-cell *matCellDef="let r">{{ r.quantity }}</mat-cell></ng-container>
+          <ng-container matColumnDef="price"><mat-header-cell *matHeaderCellDef>Price</mat-header-cell><mat-cell *matCellDef="let r">{{ currencySymbol }}{{ r.unitPrice | number:'1.2-2' }}</mat-cell></ng-container>
+          <ng-container matColumnDef="gst"><mat-header-cell *matHeaderCellDef>GST</mat-header-cell><mat-cell *matCellDef="let r">{{ currencySymbol }}{{ r.gstAmount | number:'1.2-2' }}</mat-cell></ng-container>
+          <ng-container matColumnDef="total"><mat-header-cell *matHeaderCellDef>Total</mat-header-cell><mat-cell *matCellDef="let r">{{ currencySymbol }}{{ r.lineTotal + r.gstAmount | number:'1.2-2' }}</mat-cell></ng-container>
+          <mat-header-row *matHeaderRowDef="billCols"></mat-header-row>
+          <mat-row *matRowDef="let row; columns: billCols"></mat-row>
+        </mat-table>
+      </div>
+
+      <div class="bill-totals">
+        <div>Subtotal: {{ currencySymbol }}{{ bill.subtotal | number:'1.2-2' }}</div>
+        <div>GST: {{ currencySymbol }}{{ bill.totalGst | number:'1.2-2' }}</div>
+        <div *ngIf="bill.discountAmount > 0">Discount: -{{ currencySymbol }}{{ bill.discountAmount | number:'1.2-2' }}</div>
+        <div class="bill-grand-total">Grand Total: {{ currencySymbol }}{{ bill.grandTotal | number:'1.2-2' }}</div>
+      </div>
+      <footer class="invoice-footer">{{ invoiceFooter }}</footer>
+    </section>
+
+    <div class="no-print pay-section" *ngIf="bill.status === 'unpaid'">
+      <form [formGroup]="payForm" (ngSubmit)="pay()">
+        <div class="pay-row">
+          <mat-form-field appearance="outline" class="pay-field">
+            <mat-label>Method</mat-label>
+            <mat-select formControlName="method">
+              <mat-option value="cash">Cash</mat-option>
+              <mat-option value="card">Card</mat-option>
+              <mat-option value="upi">UPI</mat-option>
+            </mat-select>
+          </mat-form-field>
+          <mat-form-field appearance="outline" class="pay-field">
+            <mat-label>Amount</mat-label>
+            <input matInput type="number" formControlName="amount">
+          </mat-form-field>
+          <button mat-raised-button color="primary" type="submit" [disabled]="payForm.invalid" class="pay-btn">Pay</button>
+        </div>
+      </form>
+    </div>
+
+    <mat-card-actions class="no-print bill-actions">
+      <button mat-button (click)="printReceipt()"><mat-icon>print</mat-icon> Print</button>
+      <button mat-button (click)="openPrinterSetup()"><mat-icon>settings</mat-icon> Printer Setup</button>
+      <app-status-badge [status]="bill.status"></app-status-badge>
+    </mat-card-actions>
+  </mat-card>
+</div>
+<app-loading-spinner *ngIf="!bill"></app-loading-spinner>

@@ -1,41 +1,18 @@
-
-    <div style="max-width:720px;margin:24px auto;padding:0 16px" class="billgenerate">
+    <div class="billgenerate">
 
       <!-- Loading -->
       <app-loading-spinner *ngIf="loading"></app-loading-spinner>
 
-      <!-- Step 1: No bill yet — show generate form -->
-      <mat-card *ngIf="!loading && !bill">
-        <mat-card-title>Generate Bill</mat-card-title>
-        <mat-card-subtitle>Order: {{ orderId }}</mat-card-subtitle>
-        <mat-card-content style="padding-top:16px">
-          <form [formGroup]="discountForm" style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">
-            <mat-form-field appearance="outline">
-              <mat-label>Discount Type</mat-label>
-              <mat-select formControlName="discountType">
-                <mat-option value="none">No Discount</mat-option>
-                <mat-option value="percentage">Percentage (%)</mat-option>
-                <mat-option value="fixed">Fixed Amount ({{ currencySymbol || 'currency units' }})</mat-option>
-              </mat-select>
-            </mat-form-field>
-            <mat-form-field appearance="outline"
-              *ngIf="discountForm.get('discountType')?.value !== 'none'">
-              <mat-label>Value</mat-label>
-              <input matInput type="number" formControlName="discountValue" min="0">
-            </mat-form-field>
-          </form>
-        </mat-card-content>
-        <mat-card-actions>
-          <button mat-raised-button color="primary" (click)="generate()" [disabled]="generating">
-            <mat-icon>receipt</mat-icon> {{ generating ? 'Generating…' : 'Generate Bill' }}
-          </button>
-          <button mat-button (click)="router.navigate(['/orders'])">
-            <mat-icon>arrow_back</mat-icon> Back
-          </button>
-        </mat-card-actions>
+      <!-- Error fallback (only if order invalid/cancelled) -->
+      <mat-card *ngIf="!loading && !bill" style="padding:20px;text-align:center">
+        <mat-icon style="font-size:40px;width:40px;height:40px;color:#b3261e">error_outline</mat-icon>
+        <p style="margin:12px 0;color:#b3261e">{{ errorMsg || 'Unable to open bill.' }}</p>
+        <button mat-raised-button color="primary" (click)="router.navigate(['/orders'])">
+          <mat-icon>arrow_back</mat-icon> Back to Orders
+        </button>
       </mat-card>
 
-      <!-- Step 2: Bill exists — show full bill -->
+      <!-- Full Billing & Payment Screen (loads directly) -->
       <ng-container *ngIf="!loading && bill">
         <section class="print-area">
 
@@ -45,12 +22,13 @@
             <h1>{{ restaurantName }}</h1>
             <p>Tax Invoice</p>
           </header>
-          <div style="display:flex;justify-content:space-between;align-items:flex-start;padding: 12px;">
+          <div style="display:flex;justify-content:space-between;align-items:flex-start;padding: 12px;flex-wrap:wrap;gap:8px">
             <div>
               <div style="font-size:20px;font-weight:700;color:#1a237e">{{ bill.invoiceNumber }}</div>
               <div style="color:#666;font-size:13px;margin-top:4px">
                 Order: {{ bill.orderId?.orderNumber }} &nbsp;·&nbsp;
-                Table: {{ bill.tableId?.tableNumber }}
+                <strong *ngIf="bill.orderType === 'parcel' || !bill.tableId; else dineInTable">PARCEL (Takeaway)</strong>
+                <ng-template #dineInTable>Table: {{ bill.tableId?.tableNumber }}</ng-template>
               </div>
               <div style="color:#666;font-size:12px">{{ bill.createdAt | date:'medium' }}</div>
             </div>
@@ -61,7 +39,8 @@
         <!-- Items table -->
         <mat-card style="margin-bottom:16px;padding: 12px;">
           <mat-card-title style="font-size:15px;margin-bottom:8px">Items</mat-card-title>
-          <mat-table [dataSource]="bill.items">
+          <div class="table-scroll">
+          <mat-table [dataSource]="bill.items" style="min-width:440px">
             <ng-container matColumnDef="name">
               <mat-header-cell *matHeaderCellDef>Item</mat-header-cell>
               <mat-cell *matCellDef="let r">{{ r.name }}</mat-cell>
@@ -87,9 +66,10 @@
             <mat-header-row *matHeaderRowDef="['name','qty','price','gst','total']"></mat-header-row>
             <mat-row *matRowDef="let row; columns: ['name','qty','price','gst','total']"></mat-row>
           </mat-table>
+          </div>
         </mat-card>
 
-        <!-- Totals + Edit discount (only for unpaid) -->
+        <!-- Totals + Direct Discount Controls -->
         <mat-card style="margin-bottom:16px;padding: 12px;">
           <div style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:16px">
 
@@ -102,53 +82,45 @@
             </div>
 
             <!-- Totals -->
-            <div style="text-align:right;min-width:220px">
+            <div class="bill-totals">
               <div style="font-size:14px;color:#666;margin-bottom:4px">
                 Subtotal: {{ currencySymbol }}{{ bill.subtotal | number:'1.2-2' }}
               </div>
               <div style="font-size:14px;color:#666;margin-bottom:4px">
                 GST: {{ currencySymbol }}{{ bill.totalGst | number:'1.2-2' }}
               </div>
-
-              <!-- Edit discount inline (unpaid only) -->
-              <div *ngIf="bill.status === 'unpaid' && !editingDiscount"
-                style="font-size:14px;color:#e53935;margin-bottom:4px;display:flex;align-items:center;justify-content:flex-end;gap:8px">
-                <span *ngIf="bill.discountAmount > 0">
-                  Discount: -{{ currencySymbol }}{{ bill.discountAmount | number:'1.2-2' }}
-                </span>
-                <button class="no-print" mat-icon-button style="width:24px;height:24px;line-height:24px"
-                  (click)="startEditDiscount()" matTooltip="Edit discount">
-                  <mat-icon style="font-size:16px;width:16px;height:16px">edit</mat-icon>
-                </button>
-              </div>
-
-              <!-- Discount edit form -->
-              <div class="no-print" *ngIf="editingDiscount" style="margin-bottom:8px">
-                <form [formGroup]="editDiscountForm" style="display:flex;gap:8px;align-items:center;justify-content:flex-end;flex-wrap:wrap">
-                  <mat-form-field appearance="outline" style="width:130px">
-                    <mat-label>Type</mat-label>
-                    <mat-select formControlName="discountType">
-                      <mat-option value="none">None</mat-option>
-                      <mat-option value="percentage">%</mat-option>
-                      <mat-option value="fixed">{{ currencySymbol || 'Fixed amount' }}</mat-option>
-                    </mat-select>
-                  </mat-form-field>
-                  <mat-form-field appearance="outline" style="width:90px"
-                    *ngIf="editDiscountForm.get('discountType')?.value !== 'none'">
-                    <mat-label>Value</mat-label>
-                    <input matInput type="number" formControlName="discountValue" min="0">
-                  </mat-form-field>
-                  <button mat-raised-button color="primary" (click)="applyDiscount()" [disabled]="applyingDiscount">
-                    {{ applyingDiscount ? '…' : 'Apply' }}
-                  </button>
-                  <button mat-button (click)="editingDiscount = false">Cancel</button>
-                </form>
+              <div *ngIf="bill.discountAmount > 0" style="font-size:14px;color:#e53935;margin-bottom:4px">
+                Discount: -{{ currencySymbol }}{{ bill.discountAmount | number:'1.2-2' }}
               </div>
 
               <div style="font-size:22px;font-weight:700;color:#1a237e;border-top:2px solid #e0e0e0;padding-top:8px;margin-top:4px">
                 {{ currencySymbol }}{{ bill.grandTotal | number:'1.2-2' }}
               </div>
             </div>
+          </div>
+
+          <!-- Inline Discount Controls (unpaid only, hidden on print) -->
+          <div class="no-print" *ngIf="bill.status === 'unpaid'"
+            style="border-top:1px dashed #e0e0e0;margin-top:12px;padding-top:12px">
+            <form [formGroup]="discountForm" (ngSubmit)="applyDiscount()" class="bill-form-row">
+              <span style="font-size:13px;font-weight:600;color:#555;flex:0 0 auto">Discount (max {{ maxDiscountPct }}%):</span>
+              <mat-form-field class="bill-field" appearance="outline">
+                <mat-label>Type</mat-label>
+                <mat-select formControlName="discountType">
+                  <mat-option value="none">No Discount</mat-option>
+                  <mat-option value="percentage">Percentage (%)</mat-option>
+                  <mat-option value="fixed">Fixed ({{ currencySymbol || 'Amt' }})</mat-option>
+                </mat-select>
+              </mat-form-field>
+              <mat-form-field class="bill-field" appearance="outline"
+                *ngIf="discountForm.get('discountType')?.value !== 'none'">
+                <mat-label>Value</mat-label>
+                <input matInput type="number" formControlName="discountValue" min="0" step="0.01">
+              </mat-form-field>
+              <button mat-raised-button color="primary" type="submit" [disabled]="applyingDiscount" style="min-height:44px">
+                {{ applyingDiscount ? 'Applying…' : 'Apply Discount' }}
+              </button>
+            </form>
           </div>
         </mat-card>
         <footer class="invoice-footer">{{ invoiceFooter }}</footer>
@@ -157,9 +129,8 @@
         <!-- Payment section (unpaid only) -->
         <mat-card class="no-print" *ngIf="bill.status === 'unpaid'" style="margin-bottom:16px;padding: 12px;">
           <mat-card-title style="font-size:15px;margin-bottom:12px">Collect Payment</mat-card-title>
-          <form [formGroup]="payForm" (ngSubmit)="pay()"
-            style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">
-            <mat-form-field appearance="outline">
+          <form [formGroup]="payForm" (ngSubmit)="pay()" class="bill-form-row">
+            <mat-form-field class="bill-field" appearance="outline">
               <mat-label>Payment Method</mat-label>
               <mat-select formControlName="method">
                 <mat-option value="cash">💵 Cash</mat-option>
@@ -167,12 +138,12 @@
                 <mat-option value="upi">📱 UPI</mat-option>
               </mat-select>
             </mat-form-field>
-            <mat-form-field appearance="outline" style="width:160px">
+            <mat-form-field class="bill-field" appearance="outline">
               <mat-label>Amount{{ currencySymbol ? ' (' + currencySymbol + ')' : '' }}</mat-label>
               <input matInput type="number" formControlName="amount">
             </mat-form-field>
             <button mat-raised-button color="primary" type="submit"
-              [disabled]="payForm.invalid || paying" style="height:40px">
+              [disabled]="payForm.invalid || paying" style="min-height:44px">
               <mat-icon>payments</mat-icon>
               {{ paying ? 'Processing…' : 'Collect Payment' }}
             </button>
@@ -192,14 +163,18 @@
         </mat-card>
 
         <!-- Actions -->
-        <div class="no-print" style="display:flex;gap:12px;flex-wrap:wrap;justify-content: space-between;">
-             <button mat-button (click)="router.navigate(['/orders'])">
+        <div class="no-print bill-footer-actions" style="display:flex;gap:12px;flex-wrap:wrap;justify-content: space-between;align-items:center;">
+          <button mat-button (click)="router.navigate(['/orders'])">
             <mat-icon>arrow_back</mat-icon> Back to Orders
           </button>
-          <button mat-raised-button (click)="print()">
-            <mat-icon>print</mat-icon> Print Receipt
-          </button>
-         
+          <div class="right-actions" style="display:flex;gap:8px;flex-wrap:wrap">
+            <button mat-stroked-button type="button" (click)="openPrinterSetup()">
+              <mat-icon>settings</mat-icon> Printer Setup
+            </button>
+            <button mat-raised-button color="primary" type="button" [disabled]="printing" (click)="print()">
+              <mat-icon>print</mat-icon> {{ printing ? 'Printing…' : 'Print Receipt' }}
+            </button>
+          </div>
         </div>
       </ng-container>
     </div>

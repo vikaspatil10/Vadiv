@@ -3,6 +3,11 @@ const mongoose = require('mongoose');
 
 const menuItemSchema = new mongoose.Schema(
   {
+    branchId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Branch',
+      required: [true, 'Branch ID is required'],
+    },
     name: { type: String, required: [true, 'Item name is required'], trim: true },
     description: { type: String, trim: true },
     categoryId: {
@@ -36,8 +41,8 @@ const menuItemSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
-menuItemSchema.index({ categoryId: 1 });
-menuItemSchema.index({ available: 1, isDeleted: 1 });
+menuItemSchema.index({ branchId: 1, categoryId: 1 });
+menuItemSchema.index({ branchId: 1, available: 1, isDeleted: 1 });
 menuItemSchema.index({ name: 'text', description: 'text' });
 
 const MenuItem = mongoose.model('MenuItem', menuItemSchema);

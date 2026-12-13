@@ -119,26 +119,45 @@ const login = async (email, password) => {
     throw new AuthenticationError('Invalid credentials');
   }
 
+  const roleName = user.role?.name ?? '';
+  const permissions = user.role?.permissions ?? [];
+
+  if (roleName !== 'super_admin') {
+    if (!user.branchId || user.branchId.isDeleted) {
+      const err = new AppError('User is not assigned to an active branch', 403);
+      err.name = 'AuthorizationError';
+      throw err;
+    }
+    if (!user.branchId.isActive) {
+      const err = new AppError('Assigned branch is inactive', 403);
+      err.name = 'AuthorizationError';
+      throw err;
+    }
+  }
+
+  const branchObj = user.branchId
+    ? { id: user.branchId._id.toString(), name: user.branchId.name, code: user.branchId.code }
+    : null;
+  const branchIdStr = branchObj ? branchObj.id : null;
+
   // Successful login — reset lockout state (Req 1.7)
   await userRepo.resetLoginAttempts(user._id);
 
   // Audit: USER_LOGIN
   auditLog.log({
+    branchId: branchIdStr,
     actorId: user._id.toString(),
-    actorRole: user.role?.name ?? '',
+    actorRole: roleName,
     actionType: 'USER_LOGIN',
     resourceType: 'user',
     resourceId: user._id.toString(),
   });
 
-  // Build token payload (Req 1.8)
-  const roleName = user.role?.name ?? '';
-  const permissions = user.role?.permissions ?? [];
-
   const accessToken = signAccessToken({
     id: user._id.toString(),
     role: roleName,
     permissions,
+    branchId: branchIdStr,
   });
 
   const refreshToken = signRefreshToken({ id: user._id.toString() });
@@ -158,6 +177,8 @@ const login = async (email, password) => {
       name: user.name,
       email: user.email,
       role: roleName,
+      branchId: branchIdStr,
+      branch: branchObj,
     },
   };
 };
@@ -200,14 +221,19 @@ const refresh = async (refreshToken) => {
     throw new AuthenticationError('Invalid or expired refresh token');
   }
 
-  // Issue new access token with current role + permissions (Req 1.3)
+  // Issue new access token with current role + permissions + branch (Req 1.3)
   const roleName = user.role?.name ?? '';
   const permissions = user.role?.permissions ?? [];
+  if (roleName !== 'super_admin' && (!user.branchId || user.branchId.isDeleted || !user.branchId.isActive)) {
+    throw new AuthenticationError('Assigned branch is inactive');
+  }
+  const branchIdStr = user.branchId?._id ? user.branchId._id.toString() : null;
 
   const accessToken = signAccessToken({
     id: user._id.toString(),
     role: roleName,
     permissions,
+    branchId: branchIdStr,
   });
 
   return { accessToken };
@@ -245,6 +271,7 @@ const logout = async (userId, refreshToken) => {
   }
   // Audit: USER_LOGOUT
   auditLog.log({
+    branchId: user.branchId?._id ? user.branchId._id.toString() : null,
     actorId: userId,
     actorRole: user.role?.name ?? '',
     actionType: 'USER_LOGOUT',
@@ -252,6 +279,35 @@ const logout = async (userId, refreshToken) => {
     resourceId: userId,
   });
   // If token not found, silently succeed (idempotent logout)
+};
+
+// ─── Change Own Password ──────────────────────────────────────────────────────
+
+const changePassword = async (userId, currentPassword, newPassword) => {
+  const user = await userRepo.findById(userId);
+  if (!user || !user.isActive) {
+    throw new AuthenticationError('User not found or inactive');
+  }
+
+  const matches = await bcrypt.compare(currentPassword, user.passwordHash);
+  if (!matches) {
+    throw new AuthenticationError('Current password is incorrect');
+  }
+
+  const passwordHash = await bcrypt.hash(newPassword, 12);
+  await userRepo.updateById(user._id, {
+    $set: { passwordHash, refreshTokens: [], loginAttempts: 0 },
+    $unset: { lockUntil: '' },
+  });
+
+  auditLog.log({
+    branchId: user.branchId?._id ? user.branchId._id.toString() : null,
+    actorId: userId,
+    actorRole: user.role?.name ?? '',
+    actionType: 'USER_PASSWORD_RESET',
+    resourceType: 'user',
+    resourceId: userId,
+  });
 };
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -274,4 +330,4 @@ const findMatchingRefreshToken = async (storedTokens, plainToken, now) => {
   return null;
 };
 
-module.exports = { login, refresh, logout };
+module.exports = { login, refresh, logout, changePassword };

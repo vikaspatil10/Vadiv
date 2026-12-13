@@ -2,6 +2,7 @@
 const authService = require('../services/auth.service');
 const asyncHandler = require('../utils/asyncHandler');
 const { successResponse } = require('../utils/response');
+const { AuthorizationError } = require('../utils/errors');
 
 /**
  * Auth controller — thin layer that delegates to auth.service and formats
@@ -51,4 +52,13 @@ const logoutHandler = asyncHandler(async (req, res) => {
   return successResponse(res, null, 'Logged out successfully');
 });
 
-module.exports = { loginHandler, refreshHandler, logoutHandler };
+const changePasswordHandler = asyncHandler(async (req, res) => {
+  if (req.user.role !== 'super_admin') {
+    throw new AuthorizationError('Only super admin can change password here');
+  }
+  const { currentPassword, newPassword } = req.body;
+  await authService.changePassword(req.user.id, currentPassword, newPassword);
+  return successResponse(res, null, 'Password updated successfully');
+});
+
+module.exports = { loginHandler, refreshHandler, logoutHandler, changePasswordHandler };

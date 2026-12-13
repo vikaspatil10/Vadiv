@@ -8,6 +8,7 @@ import { AuthService } from './auth.service';
 export class SocketService implements OnDestroy {
   private socket!: Socket;
   private connectedToken: string | null = null;
+  private connectedBranchId: string | null = null;
   private refreshingSocketToken = false;
   private connected$ = new BehaviorSubject<boolean>(false);
   private eventSubjects = new Map<string, Subject<unknown>>();
@@ -19,13 +20,15 @@ export class SocketService implements OnDestroy {
   connect(): void {
     const token = this.authService.token;
     if (!token) return;
+    const branchId = this.authService.getActiveBranchId();
 
-    if (this.socket?.connected && this.connectedToken === token) return;
+    if (this.socket?.connected && this.connectedToken === token && this.connectedBranchId === branchId) return;
     this.socket?.disconnect();
     this.connectedToken = token;
+    this.connectedBranchId = branchId;
 
     const socket = io(environment.socketUrl, {
-      auth: { token },
+      auth: { token, branchId },
       transports: ['websocket'],
       reconnectionDelay: 1000,
       reconnectionDelayMax: 30000,
@@ -45,7 +48,7 @@ export class SocketService implements OnDestroy {
           this.refreshingSocketToken = false;
           if (this.socket !== socket) return;
           this.connectedToken = res.data.accessToken;
-          socket.auth = { token: res.data.accessToken };
+          socket.auth = { token: res.data.accessToken, branchId: this.authService.getActiveBranchId() };
           socket.connect();
         },
         error: () => {
@@ -56,9 +59,19 @@ export class SocketService implements OnDestroy {
     });
   }
 
+  switchBranch(branchId: string | null): void {
+    if (!this.socket?.connected) {
+      this.connect();
+      return;
+    }
+    this.connectedBranchId = branchId;
+    this.socket.emit('branch:switch', { branchId });
+  }
+
   disconnect(): void {
     this.socket?.disconnect();
     this.connectedToken = null;
+    this.connectedBranchId = null;
   }
 
   on<T>(event: string): Observable<T> {
@@ -74,7 +87,6 @@ export class SocketService implements OnDestroy {
     this.socket?.emit(event, data);
   }
 
-  // Typed event observables for all 9 catalog events
   onOrderNew() { return this.on<{ order: unknown }>('order:new'); }
   onOrderUpdated() { return this.on<{ orderId: string; changes: unknown }>('order:updated'); }
   onOrderStatusChanged() { return this.on<{ orderId: string; status: string; updatedAt: string }>('order:status_changed'); }

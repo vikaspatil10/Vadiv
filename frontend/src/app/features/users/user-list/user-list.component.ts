@@ -2,6 +2,7 @@ import { Component, OnInit, ChangeDetectionStrategy, ChangeDetectorRef } from '@
 import { MatDialog } from '@angular/material/dialog';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { UserService } from '../user.service';
+import { AuthService } from '../../../core/services/auth.service';
 import { UserFormComponent } from '../user-form/user-form.component';
 import { ConfirmDialogComponent } from '../../../shared/components/confirm-dialog/confirm-dialog.component';
 import { PasswordResetDialogComponent } from '../password-reset-dialog/password-reset-dialog.component';
@@ -13,17 +14,25 @@ import { PasswordResetDialogComponent } from '../password-reset-dialog/password-
 })
 export class UserListComponent implements OnInit {
   users: any[] = [];
+  isSuperAdmin = false;
   cols = ['name', 'email', 'role', 'status', 'actions'];
   roleFilter = '';
 
   constructor(
     private userService: UserService,
+    private authService: AuthService,
     private dialog: MatDialog,
     private snack: MatSnackBar,
     private cdr: ChangeDetectorRef,
   ) {}
 
-  ngOnInit(): void { this.load(); }
+  ngOnInit(): void {
+    this.isSuperAdmin = this.authService.isSuperAdmin();
+    if (this.isSuperAdmin) {
+      this.cols = ['name', 'email', 'branch', 'role', 'status', 'actions'];
+    }
+    this.load();
+  }
 
   load(): void {
     const params: Record<string, string> = {};
@@ -35,7 +44,11 @@ export class UserListComponent implements OnInit {
   }
 
   openForm(user?: any): void {
-    const ref = this.dialog.open(UserFormComponent, { width: '440px', data: user });
+    const ref = this.dialog.open(UserFormComponent, {
+      width: '440px',
+      maxWidth: 'calc(100vw - 32px)',
+      data: user,
+    });
     ref.afterClosed().subscribe(ok => { if (ok) this.load(); });
   }
 

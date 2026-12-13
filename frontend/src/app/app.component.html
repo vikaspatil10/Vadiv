@@ -1,0 +1,135 @@
+<ng-container *ngIf="isAuthPage; else appShell">
+  <router-outlet></router-outlet>
+</ng-container>
+
+<ng-template #appShell>
+  <mat-sidenav-container class="app-shell">
+    <mat-sidenav #sideNav [mode]="isMobile ? 'over' : 'side'" [opened]="!isMobile || mobileNavOpen"
+      (closedStart)="mobileNavOpen = false" class="app-sidebar">
+      <div class="sidenav-inner">
+        <div class="brand-header">
+          <div class="brand-title">{{ settings.restaurantName }}</div>
+          <div class="brand-subtitle" *ngIf="activeBranchLabel">{{ activeBranchLabel }}</div>
+          <div class="brand-subtitle muted" *ngIf="!activeBranchLabel">Restaurant POS</div>
+        </div>
+        <div class="role-header">
+          {{ user?.role?.replace('_', ' ') | titlecase }}
+        </div>
+
+        <mat-nav-list class="sidenav-links">
+          <!-- Super Admin only -->
+          <ng-container *ngIf="user?.role === 'super_admin'">
+            <a mat-list-item routerLink="/branches" routerLinkActive="active-nav" (click)="closeMobileNav()">
+              <mat-icon class="nav-icon">store</mat-icon>
+              <span class="nav-label">Branches</span>
+            </a>
+          </ng-container>
+
+          <!-- Admin, Super Admin & Counter Staff (Dashboard/Today's Sales) -->
+          <ng-container *ngIf="isAdminOrCounter">
+            <a mat-list-item routerLink="/dashboard" routerLinkActive="active-nav" (click)="closeMobileNav()">
+              <mat-icon class="nav-icon">dashboard</mat-icon>
+              <span class="nav-label">{{ user?.role === 'counter_staff' ? "Today's Sales" : 'Dashboard' }}</span>
+            </a>
+          </ng-container>
+
+          <!-- Admin & Super Admin only -->
+          <ng-container *ngIf="isAdminOrSuper">
+            <a mat-list-item routerLink="/settings" routerLinkActive="active-nav" (click)="closeMobileNav()">
+              <mat-icon class="nav-icon">settings</mat-icon>
+              <span class="nav-label">Settings</span>
+            </a>
+            <a mat-list-item routerLink="/users" routerLinkActive="active-nav" (click)="closeMobileNav()">
+              <mat-icon class="nav-icon">people</mat-icon>
+              <span class="nav-label">Users</span>
+            </a>
+            <a mat-list-item routerLink="/reports" routerLinkActive="active-nav" (click)="closeMobileNav()">
+              <mat-icon class="nav-icon">bar_chart</mat-icon>
+              <span class="nav-label">Reports</span>
+            </a>
+            <a mat-list-item routerLink="/audit" routerLinkActive="active-nav" (click)="closeMobileNav()">
+              <mat-icon class="nav-icon">history</mat-icon>
+              <span class="nav-label">Audit Logs</span>
+            </a>
+          </ng-container>
+
+          <!-- All roles -->
+          <a mat-list-item routerLink="/tables" routerLinkActive="active-nav" (click)="closeMobileNav()">
+            <mat-icon class="nav-icon">table_restaurant</mat-icon>
+            <span class="nav-label">Tables</span>
+          </a>
+          <a mat-list-item routerLink="/menu" routerLinkActive="active-nav" (click)="closeMobileNav()">
+            <mat-icon class="nav-icon">restaurant_menu</mat-icon>
+            <span class="nav-label">Menu</span>
+          </a>
+
+          <!-- Waiter, Counter Staff & Admin -->
+          <ng-container *ngIf="user?.role === 'waiter' || isAdminOrCounter">
+            <a mat-list-item routerLink="/orders" routerLinkActive="active-nav" (click)="closeMobileNav()">
+              <mat-icon class="nav-icon">receipt_long</mat-icon>
+              <span class="nav-label">Orders</span>
+            </a>
+          </ng-container>
+
+          <!-- Chef, Counter Staff & Admin -->
+          <ng-container *ngIf="user?.role === 'chef' || isAdminOrCounter">
+            <a mat-list-item routerLink="/kds" routerLinkActive="active-nav" (click)="closeMobileNav()">
+              <mat-icon class="nav-icon">kitchen</mat-icon>
+              <span class="nav-label">Kitchen Display</span>
+            </a>
+          </ng-container>
+
+          <!-- Counter staff -->
+          <!-- <ng-container *ngIf="user?.role === 'counter_staff' || isAdminOrSuper">
+            <a mat-list-item routerLink="/billing" routerLinkActive="active-nav" (click)="closeMobileNav()">
+              <mat-icon class="nav-icon">payments</mat-icon>
+              <span class="nav-label">Billing</span>
+            </a>
+          </ng-container> -->
+        </mat-nav-list>
+
+        <!-- Change Password (Super Admin only) & Logout -->
+        <div class="sidenav-footer">
+          <!-- <button *ngIf="user?.role === 'super_admin'" mat-stroked-button class="logout-btn" (click)="openChangePassword()">
+            <mat-icon>key</mat-icon> Change Password
+          </button> -->
+          <button mat-stroked-button class="logout-btn" (click)="logout()">
+            <mat-icon>logout</mat-icon> Logout
+          </button>
+        </div>
+      </div>
+    </mat-sidenav>
+
+    <!-- Main content -->
+    <mat-sidenav-content class="app-content">
+      <mat-toolbar color="primary" class="app-toolbar">
+        <button *ngIf="isMobile" mat-icon-button aria-label="Open navigation" (click)="toggleMobileNav()">
+          <mat-icon>menu</mat-icon>
+        </button>
+        <span class="page-title">{{ pageTitle }}</span>
+
+        <!-- Super Admin Branch Switcher -->
+        <mat-select *ngIf="user?.role === 'super_admin' && branches.length > 0"
+          [value]="activeBranchId"
+          (selectionChange)="onBranchChange($event.value)"
+          class="branch-switcher"
+          aria-label="Select branch">
+          <mat-option *ngFor="let b of branches" [value]="b._id">
+            {{ b.name }} ({{ b.code }})
+          </mat-option>
+        </mat-select>
+
+        <span class="user-label">{{ user?.name }} ({{ user?.role?.replace('_', ' ') | titlecase }})</span>
+        <button *ngIf="user?.role !== 'chef'" mat-icon-button matTooltip="Printer Setup" aria-label="Printer Setup" (click)="openPrinterSettings()">
+          <mat-icon>print</mat-icon>
+        </button>
+        <button *ngIf="user?.role === 'super_admin'" mat-icon-button matTooltip="Change my password" aria-label="Change my password" (click)="openChangePassword()">
+          <mat-icon>key</mat-icon>
+        </button>
+      </mat-toolbar>
+      <div class="app-route-body">
+        <router-outlet></router-outlet>
+      </div>
+    </mat-sidenav-content>
+  </mat-sidenav-container>
+</ng-template>

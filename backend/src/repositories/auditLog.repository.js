@@ -3,8 +3,9 @@ const AuditLog = require('../models/AuditLog');
 
 const create = (data) => AuditLog.create(data);
 
-const findAll = async ({ actorId, actionType, resourceType, from, to, skip, pageSize }) => {
+const findAll = async ({ branchId, actorId, actionType, resourceType, from, to, skip, pageSize }) => {
   const filter = {};
+  if (branchId) filter.branchId = branchId;
   if (actorId) filter.actorId = actorId;
   if (actionType) filter.actionType = actionType;
   if (resourceType) filter.resourceType = resourceType;
@@ -27,6 +28,9 @@ const findAll = async ({ actorId, actionType, resourceType, from, to, skip, page
   return { logs, total };
 };
 
-const findById = (id) => AuditLog.findById(id).populate('actorId', 'name email').lean();
+const findById = (id, branchId) => {
+  const filter = branchId ? { _id: id, branchId } : { _id: id };
+  return AuditLog.findOne(filter).populate('actorId', 'name email').lean();
+};
 
 module.exports = { create, findAll, findById };

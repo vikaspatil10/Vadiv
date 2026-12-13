@@ -7,6 +7,11 @@ const generateBillSchema = Joi.object({
   discountValue: Joi.number().min(0).optional().default(0),
 });
 
+const updateDiscountSchema = Joi.object({
+  discountType: Joi.string().valid('percentage', 'fixed', 'none').required(),
+  discountValue: Joi.number().min(0).optional().default(0),
+});
+
 const paymentTransactionSchema = Joi.object({
   method: Joi.string().valid('cash', 'card', 'upi').required(),
   amount: Joi.number().min(0.01).required(),
@@ -28,6 +33,7 @@ const refundBillSchema = Joi.object({
 
 module.exports = {
   generateBillSchema,
+  updateDiscountSchema,
   recordPaymentSchema,
   cancelBillSchema,
   refundBillSchema,

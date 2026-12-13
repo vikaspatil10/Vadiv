@@ -4,57 +4,65 @@ const asyncHandler = require('../utils/asyncHandler');
 const { successResponse } = require('../utils/response');
 
 const getSalesSummaryHandler = asyncHandler(async (req, res) => {
-  const data = await reportService.getSalesSummary(req.query);
+  const data = await reportService.getSalesSummary({ ...req.query, branchId: req.branchId });
   return successResponse(res, data, 'Sales summary retrieved');
 });
 
 const getItemSalesHandler = asyncHandler(async (req, res) => {
-  const data = await reportService.getItemSales(req.query);
+  const data = await reportService.getItemSales({ ...req.query, branchId: req.branchId });
   return successResponse(res, data, 'Item sales retrieved');
 });
 
 const getPaymentMethodsHandler = asyncHandler(async (req, res) => {
-  const data = await reportService.getPaymentMethods(req.query);
+  const data = await reportService.getPaymentMethods({ ...req.query, branchId: req.branchId });
   return successResponse(res, data, 'Payment methods report retrieved');
 });
 
 const getCancelledOrdersHandler = asyncHandler(async (req, res) => {
-  const data = await reportService.getCancelledOrders(req.query);
+  const data = await reportService.getCancelledOrders({ ...req.query, branchId: req.branchId });
   return successResponse(res, data, 'Cancelled orders report retrieved');
 });
 
 const getTaxReportHandler = asyncHandler(async (req, res) => {
-  const data = await reportService.getTaxReport(req.query);
+  const data = await reportService.getTaxReport({ ...req.query, branchId: req.branchId });
   return successResponse(res, data, 'Tax report retrieved');
 });
 
 const exportReportHandler = asyncHandler(async (req, res) => {
-  const { reportType, format = 'pdf', from, to } = req.query;
+  const { reportType, format = 'pdf', from, to, tz } = req.query;
 
-  const reportMap = {
-    'sales-summary': reportService.getSalesSummary,
-    'item-sales': reportService.getItemSales,
-    'payment-methods': reportService.getPaymentMethods,
-    'cancelled-orders': reportService.getCancelledOrders,
-    'tax': reportService.getTaxReport,
-  };
+  let rows;
+  let meta;
 
-  const fn = reportMap[reportType];
-  if (!fn) {
-    return res.status(400).json({ success: false, message: 'Invalid reportType', data: null, errors: null, meta: null });
+  if (reportType === 'sales-summary') {
+    const summary = await reportService.getSalesSummary({ branchId: req.branchId, from, to, tz });
+    rows = [
+      ...summary.dayWise.map((r) => ({ Date: r.date, 'Total Revenue': r.totalRevenue })),
+      { Date: 'Selected Dates Total', 'Total Revenue': summary.selectedTotal },
+    ];
+    meta = summary;
+  } else {
+    const reportMap = {
+      'item-sales': reportService.getItemSales,
+      'payment-methods': reportService.getPaymentMethods,
+      'cancelled-orders': reportService.getCancelledOrders,
+      'tax': reportService.getTaxReport,
+    };
+    const fn = reportMap[reportType];
+    if (!fn) {
+      return res.status(400).json({ success: false, message: 'Invalid reportType', data: null, errors: null, meta: null });
+    }
+    rows = await fn({ branchId: req.branchId, from, to, tz });
   }
 
-  const data = await fn({ from, to });
-
   if (format === 'xlsx') {
-    const buffer = await reportService.generateExcel(reportType, data);
+    const buffer = await reportService.generateExcel(reportType, rows);
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
     res.setHeader('Content-Disposition', `attachment; filename="${reportType}.xlsx"`);
     return res.send(buffer);
   }
 
-  // Default: PDF
-  const buffer = await reportService.generatePdf(reportType, data, { from, to });
+  const buffer = await reportService.generatePdf(reportType, rows, { from, to, meta });
   res.setHeader('Content-Type', 'application/pdf');
   res.setHeader('Content-Disposition', `attachment; filename="${reportType}.pdf"`);
   return res.send(buffer);

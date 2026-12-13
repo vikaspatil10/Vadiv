@@ -12,6 +12,9 @@ export class UserService {
   getUsers(params?: Record<string, string>): Observable<ApiResponse<unknown[]>> {
     return this.http.get<ApiResponse<unknown[]>>(this.url, { params });
   }
+  getRoles(): Observable<ApiResponse<Array<{ _id: string; name: string }>>> {
+    return this.http.get<ApiResponse<Array<{ _id: string; name: string }>>>(`${this.url}/roles`);
+  }
   getUser(id: string): Observable<ApiResponse<unknown>> {
     return this.http.get<ApiResponse<unknown>>(`${this.url}/${id}`);
   }

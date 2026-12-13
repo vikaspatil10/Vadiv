@@ -13,10 +13,27 @@ const logger = require('../utils/logger');
  * Role → Socket.IO room mapping. Requirements: 18.1, 18.2
  */
 const ROLE_ROOMS = {
+  super_admin: 'admin',
   admin: 'admin',
   waiter: 'waiter',
   chef: 'kitchen',
   counter_staff: 'counter',
+};
+
+const joinBranchRooms = (socket, branchId, role) => {
+  if (!branchId) return;
+  const bId = String(branchId);
+  socket.join(`branch:${bId}`);
+  const roleRoom = ROLE_ROOMS[role];
+  if (roleRoom) socket.join(`branch:${bId}:${roleRoom}`);
+};
+
+const leaveBranchRooms = (socket, branchId, role) => {
+  if (!branchId) return;
+  const bId = String(branchId);
+  socket.leave(`branch:${bId}`);
+  const roleRoom = ROLE_ROOMS[role];
+  if (roleRoom) socket.leave(`branch:${bId}:${roleRoom}`);
 };
 
 /**
@@ -68,14 +85,20 @@ const initSocketIO = (httpServer) => {
   io.use(socketAuthMiddleware);
 
   io.on('connection', (socket) => {
-    const { id: userId, role } = socket.user;
+    const { id: userId, role, branchId } = socket.user;
 
-    // Join role room and personal room (Req 18.1, 18.2)
-    const roleRoom = ROLE_ROOMS[role];
-    if (roleRoom) socket.join(roleRoom);
+    joinBranchRooms(socket, branchId, role);
     socket.join(`user:${userId}`);
 
-    logger.info('Socket connected', { userId, role, socketId: socket.id });
+    logger.info('Socket connected', { userId, role, branchId, socketId: socket.id });
+
+    if (role === 'super_admin') {
+      socket.on('branch:switch', ({ branchId: nextBranchId } = {}) => {
+        leaveBranchRooms(socket, socket.user.branchId, role);
+        socket.user.branchId = nextBranchId || null;
+        joinBranchRooms(socket, socket.user.branchId, role);
+      });
+    }
 
     // Register feature handlers
     registerOrderHandlers(socket);

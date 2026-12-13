@@ -1,0 +1,62 @@
+.printer-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.printer-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: min(400px, calc(100vw - 80px));
+  padding-top: 6px;
+}
+
+.bluetooth-box {
+  background: #f5f5f5;
+  padding: 12px;
+  border-radius: 8px;
+  font-size: 13px;
+}
+
+.bluetooth-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.bt-connected {
+  color: #2e7d32;
+  font-weight: 600;
+}
+
+.bt-disconnected {
+  color: #666;
+}
+
+.bluetooth-note {
+  font-size: 11px;
+  color: #666;
+  margin-top: 8px;
+}
+
+.rawbt-box {
+  background: #ede7f6;
+  padding: 12px;
+  border-radius: 8px;
+  font-size: 12px;
+  color: #311b92;
+}
+
+.rawbt-steps {
+  margin: 6px 0 0 18px;
+  padding: 0;
+  line-height: 1.5;
+}
+
+.error-msg {
+  color: #b3261e;
+  font-size: 12px;
+}

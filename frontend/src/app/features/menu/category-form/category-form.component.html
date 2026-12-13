@@ -1,0 +1,23 @@
+<h2 mat-dialog-title>{{ data.category ? 'Edit Category' : 'Add Category' }}</h2>
+<mat-dialog-content>
+  <form [formGroup]="form" class="category-form" (ngSubmit)="save()">
+    <mat-form-field appearance="outline">
+      <mat-label>Category Name</mat-label>
+      <input matInput formControlName="name" placeholder="e.g. Starters, Main Course" maxlength="100" autocomplete="off">
+    </mat-form-field>
+    <mat-form-field appearance="outline">
+      <mat-label>Description</mat-label>
+      <textarea matInput formControlName="description" rows="2" maxlength="500"></textarea>
+    </mat-form-field>
+    <mat-form-field appearance="outline">
+      <mat-label>Display Order</mat-label>
+      <input matInput type="number" formControlName="displayOrder" min="0">
+    </mat-form-field>
+  </form>
+</mat-dialog-content>
+<mat-dialog-actions align="end">
+  <button mat-button type="button" (click)="dialogRef.close()">Cancel</button>
+  <button mat-raised-button color="primary" type="button" [disabled]="form.invalid" (click)="save()">
+    {{ data.category ? 'Save' : 'Add Category' }}
+  </button>
+</mat-dialog-actions>

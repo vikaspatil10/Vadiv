@@ -1,4 +1,4 @@
-import { Injectable } from '@angular/core';
+import { Injectable, Injector } from '@angular/core';
 import { HttpRequest, HttpHandler, HttpEvent, HttpInterceptor, HttpErrorResponse } from '@angular/common/http';
 import { Observable, throwError, BehaviorSubject } from 'rxjs';
 import { catchError, filter, switchMap, take } from 'rxjs/operators';
@@ -8,12 +8,29 @@ import { AuthService } from '../services/auth.service';
 export class AuthInterceptor implements HttpInterceptor {
   private refreshing = false;
   private refreshSubject = new BehaviorSubject<string | null>(null);
+  private authServiceRef?: AuthService;
 
-  constructor(private authService: AuthService) {}
+  constructor(private injector: Injector) {}
+
+  private get authService(): AuthService {
+    if (!this.authServiceRef) {
+      this.authServiceRef = this.injector.get(AuthService);
+    }
+    return this.authServiceRef;
+  }
+
+  private attachHeaders(req: HttpRequest<unknown>, token: string | null): HttpRequest<unknown> {
+    const headers: Record<string, string> = {};
+    if (token) headers['Authorization'] = `Bearer ${token}`;
+    if (this.authService.isSuperAdmin()) {
+      const branchId = this.authService.getActiveBranchId();
+      if (branchId) headers['X-Branch-Id'] = branchId;
+    }
+    return Object.keys(headers).length ? req.clone({ setHeaders: headers }) : req;
+  }
 
   intercept(req: HttpRequest<unknown>, next: HttpHandler): Observable<HttpEvent<unknown>> {
-    const token = this.authService.token;
-    const authReq = token ? req.clone({ setHeaders: { Authorization: `Bearer ${token}` } }) : req;
+    const authReq = this.attachHeaders(req, this.authService.token);
 
     return next.handle(authReq).pipe(
       catchError((err: HttpErrorResponse) => {
@@ -29,7 +46,7 @@ export class AuthInterceptor implements HttpInterceptor {
     if (this.refreshing) {
       return this.refreshSubject.pipe(
         filter(t => t !== null), take(1),
-        switchMap(token => next.handle(req.clone({ setHeaders: { Authorization: `Bearer ${token}` } })))
+        switchMap(token => next.handle(this.attachHeaders(req, token)))
       );
     }
 
@@ -40,7 +57,7 @@ export class AuthInterceptor implements HttpInterceptor {
       switchMap(res => {
         this.refreshing = false;
         this.refreshSubject.next(res.data.accessToken);
-        return next.handle(req.clone({ setHeaders: { Authorization: `Bearer ${res.data.accessToken}` } }));
+        return next.handle(this.attachHeaders(req, res.data.accessToken));
       }),
       catchError(err => {
         this.refreshing = false;

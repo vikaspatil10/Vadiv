@@ -1,0 +1,51 @@
+.bill-page {
+  max-width: 700px;
+  margin: 20px auto;
+  padding: 0 12px;
+}
+
+.bill-card {
+  padding: 16px;
+}
+
+.bill-table {
+  margin: 16px 0;
+  min-width: 440px;
+}
+
+.bill-totals {
+  text-align: right;
+  padding: 8px 0;
+}
+
+.bill-grand-total {
+  font-size: 18px;
+  font-weight: 600;
+  margin-top: 8px;
+}
+
+.pay-section {
+  margin-top: 16px;
+}
+
+.pay-row {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.pay-field {
+  flex: 1 1 150px;
+}
+
+.pay-btn {
+  min-height: 44px;
+}
+
+.bill-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}

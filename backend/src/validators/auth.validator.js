@@ -42,4 +42,17 @@ const logoutSchema = Joi.object({
   }),
 });
 
-module.exports = { loginSchema, refreshSchema, logoutSchema };
+const changePasswordSchema = Joi.object({
+  currentPassword: Joi.string().min(1).required().messages({
+    'any.required': 'Current password is required',
+    'string.empty': 'Current password is required',
+  }),
+  newPassword: Joi.string().min(8).max(128).required().messages({
+    'string.min': 'New password must be at least 8 characters',
+    'string.max': 'New password must not exceed 128 characters',
+    'any.required': 'New password is required',
+    'string.empty': 'New password is required',
+  }),
+});
+
+module.exports = { loginSchema, refreshSchema, logoutSchema, changePasswordSchema };

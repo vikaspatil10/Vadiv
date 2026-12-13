@@ -2,12 +2,12 @@
 const path = require('path');
 const multer = require('multer');
 const menuItemRepo = require('../repositories/menuItem.repository');
-const { getIO } = require('../sockets/io');
+const menuCategoryRepo = require('../repositories/menuCategory.repository');
+const { emitToBranch } = require('../sockets/io');
 const { NotFoundError, ValidationError } = require('../utils/errors');
 const { parsePagination } = require('../utils/pagination');
 const config = require('../config/env');
 
-// ─── Multer setup ─────────────────────────────────────────────────────────────
 const storage = multer.diskStorage({
   destination: (req, file, cb) => cb(null, config.upload.dir),
   filename: (req, file, cb) => {
@@ -27,17 +27,20 @@ const upload = multer({
   limits: { fileSize: config.upload.maxFileSize },
 });
 
-/** Multer middleware for single image upload */
 const uploadMiddleware = upload.single('image');
 
-// ─── Service methods ──────────────────────────────────────────────────────────
-
-const createItem = async (data, createdBy) => {
-  const item = await menuItemRepo.create({ ...data, createdBy });
-  return menuItemRepo.findById(item._id.toString());
+const createItem = async (data, createdBy, branchId) => {
+  const category = await menuCategoryRepo.findById(data.categoryId, branchId);
+  if (!category) {
+    throw new ValidationError('Selected category does not belong to this branch', [
+      { field: 'categoryId', message: 'Invalid category for this branch', code: 'INVALID_CATEGORY' },
+    ]);
+  }
+  const item = await menuItemRepo.create({ ...data, branchId, createdBy });
+  return menuItemRepo.findById(item._id.toString(), branchId);
 };
 
-const listItems = async (query) => {
+const listItems = async (query, branchId) => {
   const { page, pageSize, skip } = parsePagination(query);
   const { categoryId, foodType, search } = query;
 
@@ -46,59 +49,62 @@ const listItems = async (query) => {
     available = query.available === true || query.available === 'true';
   }
 
-  const { items, total } = await menuItemRepo.findAll({ categoryId, foodType, available, search, skip, pageSize });
+  const { items, total } = await menuItemRepo.findAll({
+    branchId,
+    categoryId,
+    foodType,
+    available,
+    search,
+    skip,
+    pageSize,
+  });
   return { items, page, pageSize, total };
 };
 
-const getItemById = async (id) => {
-  const item = await menuItemRepo.findById(id);
+const getItemById = async (id, branchId) => {
+  const item = await menuItemRepo.findById(id, branchId);
   if (!item) throw new NotFoundError('Menu item');
   return item;
 };
 
-const updateItem = async (id, updates, updatedBy) => {
-  const item = await menuItemRepo.findById(id);
+const updateItem = async (id, updates, updatedBy, branchId) => {
+  const item = await menuItemRepo.findById(id, branchId);
   if (!item) throw new NotFoundError('Menu item');
-  await menuItemRepo.updateById(id, { $set: { ...updates, updatedBy } });
-  return menuItemRepo.findById(id);
+  if (updates.categoryId) {
+    const category = await menuCategoryRepo.findById(updates.categoryId, branchId);
+    if (!category) {
+      throw new ValidationError('Selected category does not belong to this branch', [
+        { field: 'categoryId', message: 'Invalid category for this branch', code: 'INVALID_CATEGORY' },
+      ]);
+    }
+  }
+  await menuItemRepo.updateById(id, { $set: { ...updates, updatedBy } }, branchId);
+  return menuItemRepo.findById(id, branchId);
 };
 
-/**
- * Toggle availability and emit Socket.IO event (Req 6.3).
- */
-const toggleAvailability = async (id, updatedBy) => {
-  const item = await menuItemRepo.findById(id);
+const toggleAvailability = async (id, updatedBy, branchId) => {
+  const item = await menuItemRepo.findById(id, branchId);
   if (!item) throw new NotFoundError('Menu item');
 
   const newAvailable = !item.available;
-  const updated = await menuItemRepo.toggleAvailability(id, newAvailable);
+  const updated = await menuItemRepo.toggleAvailability(id, newAvailable, branchId);
 
-  // Emit within 5s (Req 6.3)
-  const io = getIO();
-  if (io) {
-    io.emit('menu:item_availability_changed', {
-      itemId: id,
-      available: newAvailable,
-    });
-  }
+  emitToBranch(branchId, 'menu:item_availability_changed', {
+    itemId: id,
+    available: newAvailable,
+  });
 
-  // Also update updatedBy
-  await menuItemRepo.updateById(id, { $set: { updatedBy } });
+  await menuItemRepo.updateById(id, { $set: { updatedBy } }, branchId);
 
   return updated;
 };
 
-const softDeleteItem = async (id, deletedBy) => {
-  const item = await menuItemRepo.findById(id);
+const softDeleteItem = async (id, deletedBy, branchId) => {
+  const item = await menuItemRepo.findById(id, branchId);
   if (!item) throw new NotFoundError('Menu item');
-  return menuItemRepo.softDelete(id, deletedBy);
+  return menuItemRepo.softDelete(id, deletedBy, branchId);
 };
 
-/**
- * Handle image upload and return public URL.
- * @param {Express.Multer.File} file
- * @returns {{ imageUrl: string }}
- */
 const uploadImage = (file) => {
   if (!file) throw new ValidationError('No image file provided');
   const imageUrl = `/uploads/${file.filename}`;

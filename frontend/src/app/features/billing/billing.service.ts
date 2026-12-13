@@ -12,6 +12,9 @@ export class BillingService {
   generateBill(data: unknown): Observable<ApiResponse<unknown>> {
     return this.http.post<ApiResponse<unknown>>(this.url, data);
   }
+  updateDiscount(id: string, data: { discountType: string; discountValue: number }): Observable<ApiResponse<unknown>> {
+    return this.http.patch<ApiResponse<unknown>>(`${this.url}/${id}/discount`, data);
+  }
   getBill(id: string): Observable<ApiResponse<unknown>> {
     return this.http.get<ApiResponse<unknown>>(`${this.url}/${id}`);
   }

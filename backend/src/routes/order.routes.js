@@ -12,17 +12,20 @@ const {
 const validate = require('../middlewares/validate');
 const authenticate = require('../middlewares/authenticate');
 const authorize = require('../middlewares/authorize');
+const requireBranch = require('../middlewares/requireBranch');
 
 const router = express.Router();
 
-router.get('/', authenticate, authorize('orders:read'), validate(listOrdersQuerySchema, 'query'), listOrdersHandler);
-router.post('/', authenticate, authorize('orders:create'), validate(createOrderSchema), createOrderHandler);
-router.get('/:id', authenticate, authorize('orders:read'), getOrderHandler);
-router.patch('/:id/status', authenticate, authorize('orders:update'), validate(updateStatusSchema), updateOrderStatusHandler);
-router.post('/:id/items', authenticate, authorize('orders:create'), validate(addItemsSchema), addItemsHandler);
-router.patch('/:id/items/:itemId', authenticate, authorize('orders:update'), validate(updateItemSchema), updateItemHandler);
-router.delete('/:id/items/:itemId', authenticate, authorize('orders:update'), cancelItemHandler);
-router.post('/:id/split', authenticate, authorize('orders:create'), validate(splitOrderSchema), splitOrderHandler);
-router.delete('/:id', authenticate, authorize('orders:delete'), validate(cancelOrderSchema), cancelOrderHandler);
+router.use(authenticate, requireBranch);
+
+router.get('/', authorize('orders:read'), validate(listOrdersQuerySchema, 'query'), listOrdersHandler);
+router.post('/', authorize('orders:create'), validate(createOrderSchema), createOrderHandler);
+router.get('/:id', authorize('orders:read'), getOrderHandler);
+router.patch('/:id/status', authorize('orders:update'), validate(updateStatusSchema), updateOrderStatusHandler);
+router.post('/:id/items', authorize('orders:create'), validate(addItemsSchema), addItemsHandler);
+router.patch('/:id/items/:itemId', authorize('orders:update'), validate(updateItemSchema), updateItemHandler);
+router.delete('/:id/items/:itemId', authorize('orders:update'), cancelItemHandler);
+router.post('/:id/split', authorize('orders:create'), validate(splitOrderSchema), splitOrderHandler);
+router.delete('/:id', authorize('orders:delete'), validate(cancelOrderSchema), cancelOrderHandler);
 
 module.exports = router;

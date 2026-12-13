@@ -6,29 +6,8 @@ import { TableService } from '../table.service';
 @Component({
   selector: 'app-table-form',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  template: `
-    <h2 mat-dialog-title>{{ data ? 'Edit' : 'Add' }} Table</h2>
-    <mat-dialog-content>
-      <form [formGroup]="form" style="display:flex;flex-direction:column;gap:12px;padding-top:8px">
-        <mat-form-field appearance="outline">
-          <mat-label>Table Number</mat-label>
-          <input matInput formControlName="tableNumber">
-        </mat-form-field>
-        <mat-form-field appearance="outline">
-          <mat-label>Capacity</mat-label>
-          <input matInput type="number" formControlName="capacity">
-        </mat-form-field>
-        <mat-form-field appearance="outline">
-          <mat-label>Section</mat-label>
-          <input matInput formControlName="section">
-        </mat-form-field>
-      </form>
-    </mat-dialog-content>
-    <mat-dialog-actions align="end">
-      <button mat-button (click)="dialogRef.close()">Cancel</button>
-      <button mat-raised-button color="primary" [disabled]="form.invalid" (click)="save()">Save</button>
-    </mat-dialog-actions>
-  `,
+  templateUrl: './table-form.component.html',
+  styleUrls: ['./table-form.component.scss'],
 })
 export class TableFormComponent implements OnInit {
   form!: FormGroup;

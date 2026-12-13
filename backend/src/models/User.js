@@ -23,6 +23,7 @@ const userSchema = new mongoose.Schema(
     passwordHash: { type: String, required: [true, 'Password hash is required'] },
     phone: { type: String, trim: true },
     role: { type: mongoose.Schema.Types.ObjectId, ref: 'Role', required: [true, 'Role is required'] },
+    branchId: { type: mongoose.Schema.Types.ObjectId, ref: 'Branch', default: null },
     isActive: { type: Boolean, default: true },
     refreshTokens: [refreshTokenSchema],
     loginAttempts: { type: Number, default: 0 },
@@ -37,6 +38,7 @@ const userSchema = new mongoose.Schema(
 
 userSchema.index({ email: 1 }, { unique: true });
 userSchema.index({ role: 1 });
+userSchema.index({ branchId: 1, isDeleted: 1 });
 userSchema.index({ isActive: 1, isDeleted: 1 });
 
 // Virtual: is account currently locked?

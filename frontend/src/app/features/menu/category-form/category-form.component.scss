@@ -1,0 +1,7 @@
+.category-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 8px;
+  min-width: min(380px, calc(100vw - 80px));
+}

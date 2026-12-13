@@ -2,17 +2,23 @@
 
 const ORDER_STATUSES = ['pending', 'accepted', 'preparing', 'ready', 'served', 'completed', 'cancelled'];
 
+const ORDER_TYPES = Object.freeze({
+  DINE_IN: 'dine_in',
+  PARCEL: 'parcel',
+});
+
 const VALID_TRANSITIONS = Object.freeze({
-  pending:   ['accepted', 'cancelled'],
-  accepted:  ['preparing', 'cancelled'],
-  preparing: ['ready'],
-  ready:     ['served'],
-  served:    ['completed'],
+  pending:   ['completed', 'cancelled'],
+  accepted:  ['completed', 'cancelled'],
+  preparing: ['completed', 'cancelled'],
+  ready:     ['completed', 'cancelled'],
+  served:    ['completed', 'cancelled'],
   completed: [],
   cancelled: [],
 });
 
 const ROLES = Object.freeze({
+  SUPER_ADMIN: 'super_admin',
   ADMIN: 'admin',
   WAITER: 'waiter',
   CHEF: 'chef',
@@ -20,45 +26,55 @@ const ROLES = Object.freeze({
 });
 
 const PERMISSIONS = Object.freeze({
+  // Branches (Super Admin only)
+  'branches:read':   [ROLES.SUPER_ADMIN],
+  'branches:create': [ROLES.SUPER_ADMIN],
+  'branches:update': [ROLES.SUPER_ADMIN],
+  'branches:delete': [ROLES.SUPER_ADMIN],
+  // Roles
+  'roles:read':   [ROLES.SUPER_ADMIN, ROLES.ADMIN],
   // Users
-  'users:read':   [ROLES.ADMIN],
-  'users:create': [ROLES.ADMIN],
-  'users:update': [ROLES.ADMIN],
-  'users:delete': [ROLES.ADMIN],
+  'users:read':   [ROLES.SUPER_ADMIN, ROLES.ADMIN],
+  'users:create': [ROLES.SUPER_ADMIN, ROLES.ADMIN],
+  'users:update': [ROLES.SUPER_ADMIN, ROLES.ADMIN],
+  'users:delete': [ROLES.SUPER_ADMIN, ROLES.ADMIN],
   // Tables
-  'tables:read':   [ROLES.ADMIN, ROLES.WAITER, ROLES.CHEF, ROLES.COUNTER_STAFF],
-  'tables:create': [ROLES.ADMIN],
-  'tables:update': [ROLES.ADMIN],
-  'tables:delete': [ROLES.ADMIN],
+  'tables:read':   [ROLES.SUPER_ADMIN, ROLES.ADMIN, ROLES.WAITER, ROLES.CHEF, ROLES.COUNTER_STAFF],
+  'tables:create': [ROLES.SUPER_ADMIN, ROLES.ADMIN, ROLES.COUNTER_STAFF],
+  'tables:update': [ROLES.SUPER_ADMIN, ROLES.ADMIN, ROLES.COUNTER_STAFF],
+  'tables:delete': [ROLES.SUPER_ADMIN, ROLES.ADMIN, ROLES.COUNTER_STAFF],
   // Menu
-  'menu:read':   [ROLES.ADMIN, ROLES.WAITER, ROLES.CHEF, ROLES.COUNTER_STAFF],
-  'menu:create': [ROLES.ADMIN],
-  'menu:update': [ROLES.ADMIN],
-  'menu:delete': [ROLES.ADMIN],
+  'menu:read':   [ROLES.SUPER_ADMIN, ROLES.ADMIN, ROLES.WAITER, ROLES.CHEF, ROLES.COUNTER_STAFF],
+  'menu:create': [ROLES.SUPER_ADMIN, ROLES.ADMIN, ROLES.COUNTER_STAFF],
+  'menu:update': [ROLES.SUPER_ADMIN, ROLES.ADMIN, ROLES.COUNTER_STAFF],
+  'menu:delete': [ROLES.SUPER_ADMIN, ROLES.ADMIN, ROLES.COUNTER_STAFF],
   // Orders
-  'orders:read':   [ROLES.ADMIN, ROLES.WAITER, ROLES.CHEF, ROLES.COUNTER_STAFF],
-  'orders:create': [ROLES.WAITER, ROLES.ADMIN],
-  'orders:update': [ROLES.WAITER, ROLES.CHEF, ROLES.ADMIN],
-  'orders:delete': [ROLES.WAITER, ROLES.ADMIN],
+  'orders:read':   [ROLES.SUPER_ADMIN, ROLES.ADMIN, ROLES.WAITER, ROLES.CHEF, ROLES.COUNTER_STAFF],
+  'orders:create': [ROLES.SUPER_ADMIN, ROLES.WAITER, ROLES.ADMIN, ROLES.COUNTER_STAFF],
+  'orders:update': [ROLES.SUPER_ADMIN, ROLES.WAITER, ROLES.ADMIN, ROLES.COUNTER_STAFF],
+  'orders:delete': [ROLES.SUPER_ADMIN, ROLES.WAITER, ROLES.ADMIN, ROLES.COUNTER_STAFF],
   // KDS
-  'kds:read':   [ROLES.CHEF, ROLES.ADMIN],
-  'kds:update': [ROLES.CHEF, ROLES.ADMIN],
+  'kds:read':   [ROLES.SUPER_ADMIN, ROLES.CHEF, ROLES.ADMIN, ROLES.COUNTER_STAFF],
+  'kds:update': [ROLES.SUPER_ADMIN, ROLES.ADMIN, ROLES.COUNTER_STAFF],
   // Billing
-  'billing:read':   [ROLES.COUNTER_STAFF, ROLES.ADMIN],
-  'billing:create': [ROLES.COUNTER_STAFF, ROLES.ADMIN],
-  'billing:update': [ROLES.COUNTER_STAFF, ROLES.ADMIN],
-  'billing:refund': [ROLES.ADMIN],
+  'billing:read':   [ROLES.SUPER_ADMIN, ROLES.COUNTER_STAFF, ROLES.ADMIN],
+  'billing:create': [ROLES.SUPER_ADMIN, ROLES.COUNTER_STAFF, ROLES.ADMIN],
+  'billing:update': [ROLES.SUPER_ADMIN, ROLES.COUNTER_STAFF, ROLES.ADMIN],
+  'billing:refund': [ROLES.SUPER_ADMIN, ROLES.ADMIN, ROLES.COUNTER_STAFF],
   // Dashboard & Reports
-  'dashboard:read': [ROLES.ADMIN],
-  'reports:read':   [ROLES.ADMIN],
+  'dashboard:read': [ROLES.SUPER_ADMIN, ROLES.ADMIN, ROLES.COUNTER_STAFF],
+  'reports:read':   [ROLES.SUPER_ADMIN, ROLES.ADMIN],
   // Audit
-  'audit:read': [ROLES.ADMIN],
+  'audit:read': [ROLES.SUPER_ADMIN, ROLES.ADMIN],
   // Settings
-  'settings:read':   [ROLES.ADMIN],
-  'settings:update': [ROLES.ADMIN],
+  'settings:read':   [ROLES.SUPER_ADMIN, ROLES.ADMIN, ROLES.WAITER, ROLES.CHEF, ROLES.COUNTER_STAFF],
+  'settings:update': [ROLES.SUPER_ADMIN, ROLES.ADMIN],
 });
 
 const AUDIT_ACTIONS = Object.freeze({
+  BRANCH_CREATED: 'BRANCH_CREATED',
+  BRANCH_UPDATED: 'BRANCH_UPDATED',
+  BRANCH_DELETED: 'BRANCH_DELETED',
   USER_LOGIN: 'USER_LOGIN',
   USER_LOGOUT: 'USER_LOGOUT',
   USER_CREATED: 'USER_CREATED',
@@ -101,6 +117,7 @@ const FOOD_TYPES = Object.freeze({
 
 module.exports = {
   ORDER_STATUSES,
+  ORDER_TYPES,
   VALID_TRANSITIONS,
   ROLES,
   PERMISSIONS,

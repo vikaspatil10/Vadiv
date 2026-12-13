@@ -3,24 +3,18 @@
 const mongoose = require('mongoose');
 const bcrypt = require('bcryptjs');
 const config = require('../config/env');
+const { PERMISSIONS, ROLES } = require('../config/constants');
 const Role = require('../models/Role');
 const User = require('../models/User');
 
-const adminPermissions = [
-  'users:read', 'users:create', 'users:update', 'users:delete',
-  'tables:read', 'tables:create', 'tables:update', 'tables:delete',
-  'menu:read', 'menu:create', 'menu:update', 'menu:delete',
-  'orders:read', 'orders:create', 'orders:update', 'orders:delete',
-  'kds:read', 'kds:update',
-  'billing:read', 'billing:create', 'billing:update', 'billing:refund',
-  'dashboard:read', 'reports:read', 'audit:read',
-  'settings:read', 'settings:update',
-];
+const superAdminPermissions = Object.entries(PERMISSIONS)
+  .filter(([, allowedRoles]) => allowedRoles.includes(ROLES.SUPER_ADMIN))
+  .map(([perm]) => perm);
 
 const bootstrapAdmin = async () => {
   const email = process.env.BOOTSTRAP_ADMIN_EMAIL?.trim().toLowerCase();
   const password = process.env.BOOTSTRAP_ADMIN_PASSWORD;
-  const name = process.env.BOOTSTRAP_ADMIN_NAME?.trim() || 'Administrator';
+  const name = process.env.BOOTSTRAP_ADMIN_NAME?.trim() || 'Super Administrator';
 
   if (!email || !/^\S+@\S+\.\S+$/.test(email)) {
     throw new Error('Set BOOTSTRAP_ADMIN_EMAIL to a valid email address.');
@@ -36,9 +30,9 @@ const bootstrapAdmin = async () => {
     throw new Error('A user with that email already exists. No account was changed.');
   }
 
-  let adminRole = await Role.findOne({ name: 'admin' });
-  if (!adminRole) {
-    adminRole = await Role.create({ name: 'admin', permissions: adminPermissions });
+  let superAdminRole = await Role.findOne({ name: ROLES.SUPER_ADMIN });
+  if (!superAdminRole) {
+    superAdminRole = await Role.create({ name: ROLES.SUPER_ADMIN, permissions: superAdminPermissions });
   }
 
   const passwordHash = await bcrypt.hash(password, 12);
@@ -46,14 +40,15 @@ const bootstrapAdmin = async () => {
     name,
     email,
     passwordHash,
-    role: adminRole._id,
+    role: superAdminRole._id,
+    branchId: null,
     isActive: true,
     isDeleted: false,
     refreshTokens: [],
     loginAttempts: 0,
   });
 
-  console.log(`Admin account created for ${email}. Remove the bootstrap environment variables now.`);
+  console.log(`Super Admin account created for ${email}. Remove the bootstrap environment variables now.`);
 };
 
 bootstrapAdmin()

@@ -1,0 +1,70 @@
+<h2 mat-dialog-title class="printer-title">
+  <mat-icon>print</mat-icon> Thermal Printer Setup (This Device)
+</h2>
+<mat-dialog-content>
+  <div class="printer-form">
+    <mat-form-field appearance="outline">
+      <mat-label>Printer Connection Mode</mat-label>
+      <mat-select [(ngModel)]="mode" (ngModelChange)="onChange()">
+        <mat-option value="bluetooth">Bluetooth Direct (BLE ESC/POS — Android Chrome / PC)</mat-option>
+        <mat-option value="rawbt">Android RawBT App (All Classic Bluetooth & USB Printers)</mat-option>
+        <mat-option value="local_agent">Local LAN / Counter Print Agent (HTTP)</mat-option>
+        <mat-option value="browser">Browser / System Print Dialog (58mm / 80mm)</mat-option>
+      </mat-select>
+    </mat-form-field>
+
+    <mat-form-field appearance="outline">
+      <mat-label>Thermal Paper Size</mat-label>
+      <mat-select [(ngModel)]="paperWidth" (ngModelChange)="onChange()">
+        <mat-option value="58mm">58mm (2-inch Portable Bluetooth Printer)</mat-option>
+        <mat-option value="80mm">80mm (3-inch Counter Thermal Printer)</mat-option>
+      </mat-select>
+    </mat-form-field>
+
+    <!-- Bluetooth Pair Box -->
+    <div *ngIf="mode === 'bluetooth'" class="bluetooth-box">
+      <div class="bluetooth-header">
+        <div>
+          <strong>Bluetooth Status:</strong>
+          <span *ngIf="printer.isBluetoothConnected" class="bt-connected">
+            Connected ({{ deviceName || 'Printer' }})
+          </span>
+          <span *ngIf="!printer.isBluetoothConnected" class="bt-disconnected">
+            {{ deviceName ? ('Last paired: ' + deviceName + ' (tap Connect)') : 'Not paired yet' }}
+          </span>
+        </div>
+        <button mat-raised-button color="primary" type="button" [disabled]="busy" (click)="pairBluetooth()">
+          <mat-icon>bluetooth_searching</mat-icon> {{ printer.isBluetoothConnected ? 'Switch' : 'Pair / Connect' }}
+        </button>
+      </div>
+      <div class="bluetooth-note">
+        Works on Android Chrome &amp; Desktop Chrome/Edge over HTTPS. If your printer only uses Classic Bluetooth (SPP) and doesn't appear, switch mode to <strong>Android RawBT App</strong>.
+      </div>
+    </div>
+
+    <!-- RawBT Help Box -->
+    <div *ngIf="mode === 'rawbt'" class="rawbt-box">
+      <strong>Mobile Flow via RawBT (Android):</strong>
+      <ol class="rawbt-steps">
+        <li>Install <strong>RawBT</strong> from Google Play Store on the waiter/billing Android phone.</li>
+        <li>Pair your Bluetooth or USB printer inside RawBT once.</li>
+        <li>Now tapping <strong>Print KOT</strong> or <strong>Print Receipt</strong> prints straight to that printer without the browser print popup.</li>
+      </ol>
+    </div>
+
+    <!-- Local Agent URL -->
+    <mat-form-field appearance="outline" *ngIf="mode === 'local_agent'">
+      <mat-label>Local Print Agent URL</mat-label>
+      <input matInput [(ngModel)]="agentUrl" (ngModelChange)="onChange()" placeholder="http://127.0.0.1:9100/print">
+      <mat-hint>POSTs JSON &#123; type, rawBase64 &#125; with ESC/POS payload</mat-hint>
+    </mat-form-field>
+
+    <div *ngIf="errorMsg" class="error-msg">{{ errorMsg }}</div>
+  </div>
+</mat-dialog-content>
+<mat-dialog-actions align="end">
+  <button mat-stroked-button type="button" [disabled]="busy" (click)="testPrint()">
+    <mat-icon>receipt</mat-icon> Test Print
+  </button>
+  <button mat-raised-button color="primary" type="button" (click)="dialogRef.close()">Done</button>
+</mat-dialog-actions>

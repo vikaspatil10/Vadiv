@@ -3,16 +3,25 @@ const mongoose = require('mongoose');
 
 const orderSchema = new mongoose.Schema(
   {
+    branchId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Branch',
+      required: [true, 'Branch ID is required'],
+    },
     orderNumber: {
       type: String,
       required: [true, 'Order number is required'],
-      unique: true,
       trim: true,
+    },
+    orderType: {
+      type: String,
+      enum: ['dine_in', 'parcel'],
+      default: 'dine_in',
     },
     tableId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'Table',
-      required: [true, 'Table ID is required'],
+      default: null,
     },
     waiterId: {
       type: mongoose.Schema.Types.ObjectId,
@@ -38,12 +47,12 @@ const orderSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
-orderSchema.index({ tableId: 1 });
-orderSchema.index({ status: 1 });
-orderSchema.index({ createdAt: -1 });
-orderSchema.index({ waiterId: 1 });
-orderSchema.index({ orderNumber: 1 }, { unique: true });
-orderSchema.index({ idempotencyKey: 1 }, { unique: true, sparse: true });
+orderSchema.index({ branchId: 1, tableId: 1 });
+orderSchema.index({ branchId: 1, status: 1 });
+orderSchema.index({ branchId: 1, createdAt: -1 });
+orderSchema.index({ branchId: 1, waiterId: 1 });
+orderSchema.index({ branchId: 1, orderNumber: 1 }, { unique: true });
+orderSchema.index({ branchId: 1, idempotencyKey: 1 }, { unique: true, sparse: true });
 
 const Order = mongoose.model('Order', orderSchema);
 module.exports = Order;

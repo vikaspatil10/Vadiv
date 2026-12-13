@@ -1,0 +1,58 @@
+<div class="page-container">
+  <div class="page-header">
+    <div>
+      <h2 style="margin:0">Kitchen KOT Board ({{ orders.length }})</h2>
+      <div class="kds-subtitle">
+        Read-only kitchen view — orders appear here immediately for preparation and manual KOT printing.
+      </div>
+    </div>
+    <button mat-stroked-button (click)="loadOrders()">
+      <mat-icon>refresh</mat-icon> Refresh
+    </button>
+  </div>
+
+  <div *ngIf="!connected" class="kds-disconnected">
+    ⚠ Disconnected — reconnecting…
+  </div>
+
+  <div *ngIf="orders.length === 0" class="kds-empty">
+    <mat-icon class="kds-empty-icon">kitchen</mat-icon>
+    <p>No active KOT orders</p>
+  </div>
+
+  <div class="kds-grid">
+    <mat-card *ngFor="let order of orders; trackBy: trackById"
+      [style.border-left]="isDelayed(order, 15) ? '4px solid #f44336' : (isDelayed(order, 5) ? '4px solid #ff9800' : '4px solid #4caf50')"
+      class="kds-card">
+      <div class="kds-card-header">
+        <span class="kds-order-num">{{ order.orderNumber }}</span>
+        <span *ngIf="order.orderType === 'parcel' || !order.tableId" class="kds-parcel-tag">
+          PARCEL (TAKEAWAY)
+        </span>
+        <span *ngIf="order.orderType !== 'parcel' && order.tableId" class="kds-table-tag">
+          Table {{ order.tableId?.tableNumber }}
+        </span>
+      </div>
+      <div class="kds-meta">
+        Waiter: {{ order.waiterId?.name || 'Staff' }} · {{ elapsed(order) }}
+      </div>
+
+      <div class="kds-items-box">
+        <ng-container *ngFor="let item of order.items">
+          <div *ngIf="item.status !== 'cancelled'" class="kds-item-row">
+            <strong>{{ item.quantity }}×</strong> {{ item.menuItemSnapshot?.name }}
+            <div *ngIf="item.specialInstructions" class="kds-item-note">
+              * {{ item.specialInstructions }}
+            </div>
+          </div>
+        </ng-container>
+      </div>
+
+      <mat-card-actions *ngIf="canPrintKot" class="kds-actions">
+        <button mat-stroked-button color="primary" (click)="printKot(order)">
+          <mat-icon>print</mat-icon> Print KOT
+        </button>
+      </mat-card-actions>
+    </mat-card>
+  </div>
+</div>

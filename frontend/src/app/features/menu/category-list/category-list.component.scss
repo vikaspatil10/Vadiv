@@ -1,0 +1,56 @@
+.category-list-page {
+  max-width: 800px;
+  margin: auto;
+}
+
+.header-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.page-heading {
+  margin: 0;
+}
+
+.category-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.category-card {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  padding: 12px 14px;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.drag-handle {
+  cursor: move;
+  margin-right: 4px;
+  color: #999;
+}
+
+.category-info {
+  flex: 1;
+  min-width: 140px;
+}
+
+.category-name {
+  font-weight: 600;
+}
+
+.category-desc {
+  font-size: 12px;
+  opacity: 0.7;
+}
+
+.category-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}

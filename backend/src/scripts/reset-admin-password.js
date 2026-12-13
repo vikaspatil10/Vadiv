@@ -19,8 +19,8 @@ const resetAdminPassword = async () => {
   await mongoose.connect(config.db.uri);
 
   const user = await User.findOne({ email, isDeleted: false }).populate('role');
-  if (!user || user.role?.name !== 'admin') {
-    throw new Error('No non-deleted admin account was found for that email. No account was changed.');
+  if (!user || !['admin', 'super_admin'].includes(user.role?.name)) {
+    throw new Error('No non-deleted admin or super_admin account was found for that email. No account was changed.');
   }
 
   user.passwordHash = await bcrypt.hash(password, 12);

@@ -1,73 +1,20 @@
 import { Component, OnInit, OnDestroy, ChangeDetectionStrategy, ChangeDetectorRef } from '@angular/core';
 import { FormBuilder, FormGroup, Validators } from '@angular/forms';
 import { ActivatedRoute } from '@angular/router';
+import { MatDialog } from '@angular/material/dialog';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { Subscription } from 'rxjs';
 import { BillingService } from '../billing.service';
 import { SocketService } from '../../../core/services/socket.service';
 import { AppSettingsService } from '../../../core/services/app-settings.service';
+import { ThermalPrinterService } from '../../../core/services/thermal-printer.service';
+import { PrinterSettingsDialogComponent } from '../../../shared/components/printer-settings-dialog/printer-settings-dialog.component';
 
 @Component({
   selector: 'app-bill',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  template: `
-    <div style="max-width:700px;margin:24px auto;padding:0 16px" *ngIf="bill">
-      <mat-card>
-        <section class="print-area">
-          <header class="invoice-brand">
-            <h1>{{ restaurantName }}</h1>
-            <p>Tax Invoice</p>
-          </header>
-        <mat-card-title>Invoice {{ bill.invoiceNumber }}</mat-card-title>
-        <mat-card-subtitle>Order {{ bill.orderId?.orderNumber }} · Table {{ bill.tableId?.tableNumber }}</mat-card-subtitle>
-
-        <mat-table [dataSource]="bill.items" style="margin:16px 0">
-          <ng-container matColumnDef="name"><mat-header-cell *matHeaderCellDef>Item</mat-header-cell><mat-cell *matCellDef="let r">{{ r.name }}</mat-cell></ng-container>
-          <ng-container matColumnDef="qty"><mat-header-cell *matHeaderCellDef>Qty</mat-header-cell><mat-cell *matCellDef="let r">{{ r.quantity }}</mat-cell></ng-container>
-          <ng-container matColumnDef="price"><mat-header-cell *matHeaderCellDef>Price</mat-header-cell><mat-cell *matCellDef="let r">{{ currencySymbol }}{{ r.unitPrice | number:'1.2-2' }}</mat-cell></ng-container>
-          <ng-container matColumnDef="gst"><mat-header-cell *matHeaderCellDef>GST</mat-header-cell><mat-cell *matCellDef="let r">{{ currencySymbol }}{{ r.gstAmount | number:'1.2-2' }}</mat-cell></ng-container>
-          <ng-container matColumnDef="total"><mat-header-cell *matHeaderCellDef>Total</mat-header-cell><mat-cell *matCellDef="let r">{{ currencySymbol }}{{ r.lineTotal + r.gstAmount | number:'1.2-2' }}</mat-cell></ng-container>
-          <mat-header-row *matHeaderRowDef="billCols"></mat-header-row>
-          <mat-row *matRowDef="let row; columns: billCols"></mat-row>
-        </mat-table>
-
-        <div style="text-align:right;padding:8px 0">
-          <div>Subtotal: {{ currencySymbol }}{{ bill.subtotal | number:'1.2-2' }}</div>
-          <div>GST: {{ currencySymbol }}{{ bill.totalGst | number:'1.2-2' }}</div>
-          <div *ngIf="bill.discountAmount > 0">Discount: -{{ currencySymbol }}{{ bill.discountAmount | number:'1.2-2' }}</div>
-          <div style="font-size:18px;font-weight:600;margin-top:8px">Grand Total: {{ currencySymbol }}{{ bill.grandTotal | number:'1.2-2' }}</div>
-        </div>
-          <footer class="invoice-footer">{{ invoiceFooter }}</footer>
-        </section>
-
-        <div class="no-print" *ngIf="bill.status === 'unpaid'" style="margin-top:16px">
-          <form [formGroup]="payForm" (ngSubmit)="pay()">
-            <div style="display:flex;gap:12px;align-items:center">
-              <mat-form-field appearance="outline">
-                <mat-label>Method</mat-label>
-                <mat-select formControlName="method">
-                  <mat-option value="cash">Cash</mat-option>
-                  <mat-option value="card">Card</mat-option>
-                  <mat-option value="upi">UPI</mat-option>
-                </mat-select>
-              </mat-form-field>
-              <mat-form-field appearance="outline">
-                <mat-label>Amount</mat-label>
-                <input matInput type="number" formControlName="amount">
-              </mat-form-field>
-              <button mat-raised-button color="primary" type="submit" [disabled]="payForm.invalid">Pay</button>
-            </div>
-          </form>
-        </div>
-
-        <mat-card-actions class="no-print">
-          <button mat-button (click)="printReceipt()"><mat-icon>print</mat-icon> Print</button>
-          <app-status-badge [status]="bill.status"></app-status-badge>
-        </mat-card-actions>
-      </mat-card>
-    </div>
-    <app-loading-spinner *ngIf="!bill"></app-loading-spinner>
-  `,
+  templateUrl: './bill.component.html',
+  styleUrls: ['./bill.component.scss'],
 })
 export class BillComponent implements OnInit, OnDestroy {
   bill: any = null;
@@ -82,6 +29,8 @@ export class BillComponent implements OnInit, OnDestroy {
   constructor(
     private billingService: BillingService,
     private socketService: SocketService,
+    private printer: ThermalPrinterService,
+    private dialog: MatDialog,
     private route: ActivatedRoute,
     private fb: FormBuilder,
     private snack: MatSnackBar,
@@ -123,8 +72,23 @@ export class BillComponent implements OnInit, OnDestroy {
     });
   }
 
-  printReceipt(): void {
-    this.billingService.getReceipt(this.bill._id).subscribe(() => window.print());
+  openPrinterSetup(): void {
+    this.dialog.open(PrinterSettingsDialogComponent, {
+      width: '460px',
+      maxWidth: 'calc(100vw - 32px)',
+    });
+  }
+
+  async printReceipt(): Promise<void> {
+    if (!this.bill) return;
+    try {
+      await this.printer.printBill(this.bill);
+      if (this.printer.snapshot.mode !== 'browser') {
+        this.snack.open('Receipt sent to printer', 'OK', { duration: 2000 });
+      }
+    } catch (err: any) {
+      this.snack.open(err?.message || 'Print failed — check Printer Setup', 'OK', { duration: 4000 });
+    }
   }
 
   ngOnDestroy(): void {

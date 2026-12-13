@@ -29,11 +29,7 @@ interface MenuCategoryOption {
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './menuform.html',
-  styles: [`
-    .fields { display: flex; flex-direction: column; gap: 4px; padding-top: 8px; min-width: min(440px, calc(100vw - 80px)); }
-    .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-    @media (max-width: 480px) { .fields { min-width: 0; } .pair { gap: 8px; } }
-  `],
+  styleUrls: ['./menu-item-form.component.scss'],
 })
 export class MenuItemFormComponent {
   form: FormGroup;

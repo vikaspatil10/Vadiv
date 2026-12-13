@@ -6,8 +6,8 @@
           <input matInput formControlName="name">
         </mat-form-field>
         <mat-form-field appearance="outline">
-          <mat-label>Email</mat-label>
-          <input matInput type="email" formControlName="email">
+          <mat-label>Email (Unique Login)</mat-label>
+          <input matInput type="email" formControlName="email" placeholder="e.g. waiter1.br1@hotel.com">
         </mat-form-field>
         <mat-form-field appearance="outline" *ngIf="!data">
           <mat-label>Password</mat-label>
@@ -18,12 +18,26 @@
           <input matInput formControlName="phone">
         </mat-form-field>
         <mat-form-field appearance="outline">
-          <mat-label>Role ID</mat-label>
-          <input matInput formControlName="role" placeholder="MongoDB ObjectId of role">
+          <mat-label>Role</mat-label>
+          <mat-select formControlName="role">
+            <mat-option *ngFor="let r of roles" [value]="r._id">
+              {{ r.name.replace('_', ' ') | titlecase }}
+            </mat-option>
+          </mat-select>
+        </mat-form-field>
+        <mat-form-field appearance="outline" *ngIf="isSuperAdmin && selectedRoleName !== 'super_admin'">
+          <mat-label>Branch</mat-label>
+          <mat-select formControlName="branchId">
+            <mat-option *ngFor="let b of branches" [value]="b._id">
+              {{ b.name }} ({{ b.code }})
+            </mat-option>
+          </mat-select>
         </mat-form-field>
       </form>
     </mat-dialog-content>
     <mat-dialog-actions align="end">
       <button mat-button (click)="dialogRef.close()">Cancel</button>
-      <button mat-raised-button color="primary" [disabled]="form.invalid" (click)="save()">Save</button>
+      <button mat-raised-button color="primary" [disabled]="form.invalid || saving" (click)="save()">
+        {{ saving ? 'Saving…' : 'Save' }}
+      </button>
     </mat-dialog-actions>

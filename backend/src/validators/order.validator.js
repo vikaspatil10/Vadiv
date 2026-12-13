@@ -8,7 +8,12 @@ const orderItemSchema = Joi.object({
 });
 
 const createOrderSchema = Joi.object({
-  tableId: Joi.string().pattern(/^[a-f\d]{24}$/i).required(),
+  orderType: Joi.string().valid('dine_in', 'parcel').optional().default('dine_in'),
+  tableId: Joi.when('orderType', {
+    is: 'parcel',
+    then: Joi.string().pattern(/^[a-f\d]{24}$/i).optional().allow(null, ''),
+    otherwise: Joi.string().pattern(/^[a-f\d]{24}$/i).required(),
+  }),
   items: Joi.array().items(orderItemSchema).min(1).required(),
   idempotencyKey: Joi.string().optional(),
 });
@@ -39,6 +44,7 @@ const cancelOrderSchema = Joi.object({
 const listOrdersQuerySchema = Joi.object({
   page: Joi.number().integer().min(1).optional().default(1),
   pageSize: Joi.number().integer().min(1).max(100).optional().default(20),
+  orderType: Joi.string().valid('dine_in', 'parcel').optional(),
   tableId: Joi.string().pattern(/^[a-f\d]{24}$/i).optional(),
   status: Joi.string().valid('pending','accepted','preparing','ready','served','completed','cancelled').optional(),
   waiterId: Joi.string().pattern(/^[a-f\d]{24}$/i).optional(),

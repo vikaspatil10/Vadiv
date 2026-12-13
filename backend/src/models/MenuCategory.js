@@ -3,6 +3,11 @@ const mongoose = require('mongoose');
 
 const menuCategorySchema = new mongoose.Schema(
   {
+    branchId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Branch',
+      required: [true, 'Branch ID is required'],
+    },
     name: { type: String, required: [true, 'Category name is required'], trim: true },
     description: { type: String, trim: true },
     displayOrder: { type: Number, default: 0 },
@@ -15,7 +20,7 @@ const menuCategorySchema = new mongoose.Schema(
   { timestamps: true }
 );
 
-menuCategorySchema.index({ isActive: 1, isDeleted: 1, displayOrder: 1 });
+menuCategorySchema.index({ branchId: 1, isActive: 1, isDeleted: 1, displayOrder: 1 });
 
 const MenuCategory = mongoose.model('MenuCategory', menuCategorySchema);
 module.exports = MenuCategory;

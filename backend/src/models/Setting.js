@@ -3,10 +3,14 @@ const mongoose = require('mongoose');
 
 const settingSchema = new mongoose.Schema(
   {
+    branchId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Branch',
+      required: [true, 'Branch ID is required'],
+    },
     key: {
       type: String,
       required: [true, 'Setting key is required'],
-      unique: true,
       trim: true,
     },
     value: {
@@ -19,7 +23,7 @@ const settingSchema = new mongoose.Schema(
   { timestamps: true, createdAt: false }
 );
 
-settingSchema.index({ key: 1 }, { unique: true });
+settingSchema.index({ branchId: 1, key: 1 }, { unique: true });
 
 const Setting = mongoose.model('Setting', settingSchema);
 module.exports = Setting;

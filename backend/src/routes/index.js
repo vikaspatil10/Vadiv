@@ -5,6 +5,9 @@ const router = express.Router();
 // ── Auth ──────────────────────────────────────────────────────────────────────
 router.use('/auth', require('./auth.routes'));
 
+// ── Branches ──────────────────────────────────────────────────────────────────
+router.use('/branches', require('./branch.routes'));
+
 // ── Users ─────────────────────────────────────────────────────────────────────
 // Mounted at /api/v1/users (see app.js which mounts this router at /api/v1)
 router.use('/users', require('./user.routes'));
