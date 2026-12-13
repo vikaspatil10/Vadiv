@@ -47,13 +47,19 @@
             <mat-label>Amount</mat-label>
             <input matInput type="number" formControlName="amount">
           </mat-form-field>
-          <button mat-raised-button color="primary" type="submit" [disabled]="payForm.invalid" class="pay-btn">Pay</button>
+          <button mat-raised-button color="primary" type="submit" [disabled]="payForm.invalid || paying" class="pay-btn">
+            <mat-spinner *ngIf="paying" diameter="18" class="btn-spinner"></mat-spinner>
+            {{ paying ? 'Processing…' : 'Pay' }}
+          </button>
         </div>
       </form>
     </div>
 
     <mat-card-actions class="no-print bill-actions">
-      <button mat-button (click)="printReceipt()"><mat-icon>print</mat-icon> Print</button>
+      <button mat-button [disabled]="printing" (click)="printReceipt()">
+        <mat-spinner *ngIf="printing" diameter="16" class="btn-spinner"></mat-spinner>
+        <mat-icon *ngIf="!printing">print</mat-icon> {{ printing ? 'Printing…' : 'Print' }}
+      </button>
       <button mat-button (click)="openPrinterSetup()"><mat-icon>settings</mat-icon> Printer Setup</button>
       <app-status-badge [status]="bill.status"></app-status-badge>
     </mat-card-actions>

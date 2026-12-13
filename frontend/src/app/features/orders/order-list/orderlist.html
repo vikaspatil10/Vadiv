@@ -24,8 +24,10 @@
         </button>
       </div>
 
+      <app-loading-spinner *ngIf="loading"></app-loading-spinner>
+
       <!-- Order cards grid -->
-      <div class="order-grid">
+      <div class="order-grid" *ngIf="!loading">
         <mat-card *ngFor="let order of filteredOrders; trackBy: trackById"
           [style.border-top]="'5px solid ' + statusColor(order.status)"
           [style.background-color]="statusCardBg(order.status)"
@@ -63,7 +65,11 @@
             </button>
 
             <button *ngIf="canCancel(order)" mat-stroked-button color="warn"
-              (click)="cancelOrder(order, $event)">Cancel</button>
+              [disabled]="cancellingId === order._id"
+              (click)="cancelOrder(order, $event)">
+              <mat-spinner *ngIf="cancellingId === order._id" diameter="16" class="btn-spinner"></mat-spinner>
+              {{ cancellingId === order._id ? 'Cancelling…' : 'Cancel' }}
+            </button>
 
             <button *ngIf="(role === 'counter_staff' || role === 'admin' || role === 'super_admin') && order.status !== 'cancelled'"
               mat-raised-button color="primary" (click)="generateBill(order, $event)">
@@ -85,7 +91,7 @@
         </mat-card>
       </div>
 
-      <div *ngIf="filteredOrders.length === 0" style="text-align:center;padding:48px;color:#999">
+      <div *ngIf="!loading && filteredOrders.length === 0" style="text-align:center;padding:48px;color:#999">
         <mat-icon style="font-size:48px;width:48px;height:48px">receipt_long</mat-icon>
         <p>No orders found</p>
       </div>

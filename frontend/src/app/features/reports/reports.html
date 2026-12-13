@@ -25,16 +25,27 @@
             <mat-datepicker #toPicker></mat-datepicker>
           </mat-form-field>
           <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
-            <button mat-raised-button color="primary" type="button" (click)="load()" style="min-height:44px">Run</button>
-            <button mat-button type="button" (click)="clearDates()" *ngIf="form.value.from || form.value.to">Clear</button>
-            <button mat-stroked-button type="button" (click)="exportFile('pdf')" style="min-height:44px">Export PDF</button>
-            <button mat-stroked-button type="button" (click)="exportFile('xlsx')" style="min-height:44px">Export XLSX</button>
+            <button mat-raised-button color="primary" type="button" [disabled]="loading" (click)="load()" style="min-height:44px">
+              <mat-spinner *ngIf="loading" diameter="18" class="btn-spinner"></mat-spinner>
+              {{ loading ? 'Loading…' : 'Run' }}
+            </button>
+            <button mat-button type="button" (click)="clearDates()" *ngIf="form.value.from || form.value.to" [disabled]="loading">Clear</button>
+            <button mat-stroked-button type="button" [disabled]="!!exporting" (click)="exportFile('pdf')" style="min-height:44px">
+              <mat-spinner *ngIf="exporting === 'pdf'" diameter="16" class="btn-spinner"></mat-spinner>
+              {{ exporting === 'pdf' ? 'Exporting…' : 'Export PDF' }}
+            </button>
+            <button mat-stroked-button type="button" [disabled]="!!exporting" (click)="exportFile('xlsx')" style="min-height:44px">
+              <mat-spinner *ngIf="exporting === 'xlsx'" diameter="16" class="btn-spinner"></mat-spinner>
+              {{ exporting === 'xlsx' ? 'Exporting…' : 'Export XLSX' }}
+            </button>
           </div>
         </form>
       </mat-card>
 
+      <app-loading-spinner *ngIf="loading"></app-loading-spinner>
+
       <!-- Revenue Summary Cards (Sales Summary) -->
-      <div *ngIf="isSalesSummary && summary"
+      <div *ngIf="!loading && isSalesSummary && summary"
         style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(210px,100%),1fr));gap:14px;margin-bottom:20px">
         <mat-card style="padding:16px">
           <div style="font-size:12px;opacity:0.7;text-transform:uppercase">Daily Total Revenue (Today)</div>
@@ -58,7 +69,7 @@
       </div>
 
       <!-- Day-wise Revenue Table (Sales Summary) -->
-      <mat-card *ngIf="isSalesSummary && summary">
+      <mat-card *ngIf="!loading && isSalesSummary && summary">
         <div *ngIf="rows.length > 0; else emptyDayWise" class="table-scroll">
           <mat-table [dataSource]="rows" style="min-width:340px">
             <ng-container matColumnDef="date">
@@ -82,7 +93,7 @@
       </mat-card>
 
       <!-- Other Report Types -->
-      <mat-card *ngIf="!isSalesSummary && loaded">
+      <mat-card *ngIf="!loading && !isSalesSummary && loaded">
         <div *ngIf="rows.length > 0; else emptyReport" class="table-scroll">
           <mat-table [dataSource]="rows" style="min-width:440px">
             <ng-container *ngFor="let col of columns" [matColumnDef]="col">

@@ -18,6 +18,8 @@ import { CategoryFormComponent } from '../category-form/category-form.component'
 export class MenuItemListComponent implements OnInit, OnDestroy {
   items: any[] = [];
   categories: any[] = [];
+  loading = true;
+  busyItemId: string | null = null;
   isAdmin = false;
   cols = ['name', 'price', 'foodType', 'available'];
   searchCtrl = new FormControl('');
@@ -57,19 +59,37 @@ export class MenuItemListComponent implements OnInit, OnDestroy {
   }
 
   load(): void {
+    this.loading = true;
+    this.cdr.markForCheck();
     const params: Record<string, string> = {};
     if (this.searchCtrl.value) params['search'] = this.searchCtrl.value;
     if (this.foodTypeCtrl.value) params['foodType'] = this.foodTypeCtrl.value;
-    this.menuService.getItems(params).subscribe(res => {
-      this.items = (res.data as any) || [];
-      this.cdr.markForCheck();
+    this.menuService.getItems(params).subscribe({
+      next: res => {
+        this.items = (res.data as any) || [];
+        this.loading = false;
+        this.cdr.markForCheck();
+      },
+      error: () => {
+        this.loading = false;
+        this.cdr.markForCheck();
+      },
     });
   }
 
   toggleAvail(item: any): void {
+    this.busyItemId = item._id;
+    this.cdr.markForCheck();
     this.menuService.toggleAvailability(item._id).subscribe({
-      next: () => this.load(),
-      error: (error) => this.snack.open(error.userMessage || error.error?.message || 'Could not update availability', 'Dismiss', { duration: 3500 }),
+      next: () => {
+        this.busyItemId = null;
+        this.load();
+      },
+      error: (error) => {
+        this.busyItemId = null;
+        this.snack.open(error.userMessage || error.error?.message || 'Could not update availability', 'Dismiss', { duration: 3500 });
+        this.cdr.markForCheck();
+      },
     });
   }
 
@@ -130,12 +150,19 @@ export class MenuItemListComponent implements OnInit, OnDestroy {
     });
     ref.afterClosed().subscribe(confirmed => {
       if (!confirmed) return;
+      this.busyItemId = item._id;
+      this.cdr.markForCheck();
       this.menuService.deleteItem(item._id).subscribe({
         next: () => {
+          this.busyItemId = null;
           this.snack.open('Menu item removed', 'OK', { duration: 2500 });
           this.load();
         },
-        error: (error) => this.snack.open(error.userMessage || error.error?.message || 'Could not remove menu item', 'Dismiss', { duration: 4000 }),
+        error: (error) => {
+          this.busyItemId = null;
+          this.snack.open(error.userMessage || error.error?.message || 'Could not remove menu item', 'Dismiss', { duration: 4000 });
+          this.cdr.markForCheck();
+        },
       });
     });
   }

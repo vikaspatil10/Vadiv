@@ -34,9 +34,7 @@ const createApp = () => {
   app.use(
     cors({
       origin: (origin, callback) => {
-        // Requests without an Origin header are not subject to browser CORS.
-        if (!origin) return callback(null, true);
-        if (config.cors.allowedOrigins.includes(origin)) return callback(null, true);
+        if (config.cors.isOriginAllowed(origin)) return callback(null, true);
         callback(new Error(`CORS: origin '${origin}' not allowed`));
       },
       credentials: true,

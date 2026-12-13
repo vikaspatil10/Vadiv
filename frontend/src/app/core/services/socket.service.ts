@@ -1,4 +1,4 @@
-import { Injectable, OnDestroy } from '@angular/core';
+import { Injectable, NgZone, OnDestroy } from '@angular/core';
 import { BehaviorSubject, Observable, Subject } from 'rxjs';
 import { io, Socket } from 'socket.io-client';
 import { environment } from '../../../environments/environment';
@@ -15,40 +15,76 @@ export class SocketService implements OnDestroy {
 
   connected = this.connected$.asObservable();
 
-  constructor(private authService: AuthService) {}
+  constructor(private authService: AuthService, private ngZone: NgZone) {}
 
   connect(): void {
     const token = this.authService.token;
     if (!token) return;
     const branchId = this.authService.getActiveBranchId();
 
-    if (this.socket?.connected && this.connectedToken === token && this.connectedBranchId === branchId) return;
+    if (
+      this.socket &&
+      (this.socket.connected || this.socket.active) &&
+      this.connectedToken === token &&
+      this.connectedBranchId === branchId
+    ) {
+      return;
+    }
+
+    if (this.socket?.connected && this.connectedToken === token && this.connectedBranchId !== branchId) {
+      this.switchBranch(branchId);
+      return;
+    }
+
     this.socket?.disconnect();
     this.connectedToken = token;
     this.connectedBranchId = branchId;
 
     const socket = io(environment.socketUrl, {
-      auth: { token, branchId },
-      transports: ['websocket'],
+      auth: (cb) => {
+        cb({
+          token: this.authService.token || this.connectedToken,
+          branchId: this.authService.getActiveBranchId(),
+        });
+      },
+      transports: ['polling', 'websocket'],
+      reconnection: true,
+      reconnectionAttempts: Infinity,
       reconnectionDelay: 1000,
-      reconnectionDelayMax: 30000,
+      reconnectionDelayMax: 10000,
     });
     this.socket = socket;
 
-    this.socket.on('connect', () => this.connected$.next(true));
-    this.socket.on('disconnect', () => this.connected$.next(false));
-    this.socket.onAny((event: string, payload: unknown) => {
-      this.eventSubjects.get(event)?.next(payload);
+    this.socket.on('connect', () => {
+      this.refreshingSocketToken = false;
+      this.connectedToken = this.authService.token;
+      const currentBranchId = this.authService.getActiveBranchId();
+      if (this.authService.isSuperAdmin() && currentBranchId && currentBranchId !== this.connectedBranchId) {
+        this.connectedBranchId = currentBranchId;
+        socket.emit('branch:switch', { branchId: currentBranchId });
+      }
+      this.ngZone.run(() => this.connected$.next(true));
     });
+
+    this.socket.on('disconnect', () => {
+      this.ngZone.run(() => this.connected$.next(false));
+    });
+
+    this.socket.onAny((event: string, payload: unknown) => {
+      const subject = this.eventSubjects.get(event);
+      if (subject) {
+        this.ngZone.run(() => subject.next(payload));
+      }
+    });
+
     this.socket.on('connect_error', (error: Error) => {
-      if (!/invalid or expired token/i.test(error.message) || this.refreshingSocketToken) return;
+      if (!/invalid or expired token|token required/i.test(error.message) || this.refreshingSocketToken) return;
       this.refreshingSocketToken = true;
       this.authService.refresh().subscribe({
         next: (res) => {
           this.refreshingSocketToken = false;
           if (this.socket !== socket) return;
           this.connectedToken = res.data.accessToken;
-          socket.auth = { token: res.data.accessToken, branchId: this.authService.getActiveBranchId() };
           socket.connect();
         },
         error: () => {
@@ -60,11 +96,11 @@ export class SocketService implements OnDestroy {
   }
 
   switchBranch(branchId: string | null): void {
+    this.connectedBranchId = branchId;
     if (!this.socket?.connected) {
       this.connect();
       return;
     }
-    this.connectedBranchId = branchId;
     this.socket.emit('branch:switch', { branchId });
   }
 
@@ -72,6 +108,7 @@ export class SocketService implements OnDestroy {
     this.socket?.disconnect();
     this.connectedToken = null;
     this.connectedBranchId = null;
+    this.ngZone.run(() => this.connected$.next(false));
   }
 
   on<T>(event: string): Observable<T> {
@@ -94,7 +131,7 @@ export class SocketService implements OnDestroy {
   onOrderCancelled() { return this.on<{ orderId: string; tableId: string; reason: string }>('order:cancelled'); }
   onOrderSplit() { return this.on<{ originalOrderId: string; newOrderId: string }>('order:split'); }
   onTableStatusChanged() { return this.on<{ tableId: string; status: string }>('table:status_changed'); }
-  onBillingCompleted() { return this.on<{ tableId: string; billId: string }>('billing:completed'); }
+  onBillingCompleted() { return this.on<{ tableId: string; billId: string; orderId?: string }>('billing:completed'); }
   onMenuItemAvailabilityChanged() { return this.on<{ itemId: string; available: boolean }>('menu:item_availability_changed'); }
 
   ngOnDestroy(): void { this.disconnect(); }

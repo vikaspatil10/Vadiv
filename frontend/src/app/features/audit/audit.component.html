@@ -1,6 +1,7 @@
 <div class="page-container">
   <h2 class="page-heading">Audit Logs</h2>
-  <mat-card>
+  <app-loading-spinner *ngIf="loading"></app-loading-spinner>
+  <mat-card *ngIf="!loading">
     <div class="table-scroll">
       <mat-table [dataSource]="logs" class="audit-table">
         <ng-container matColumnDef="actorId">

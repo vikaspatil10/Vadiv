@@ -42,6 +42,19 @@ if (envVars.NODE_ENV === 'production') {
   }
 }
 
+const allowedOrigins = [...new Set([
+  ...envVars.ALLOWED_ORIGINS.split(',').map((origin) => origin.trim()).filter(Boolean),
+  'https://vampune.vercel.app',
+])];
+
+const DEV_LAN_ORIGIN_RE = /^https?:\/\/(localhost|127\.0\.0\.1|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+)(:\d+)?$/i;
+
+const isOriginAllowed = (origin) => {
+  if (!origin) return true;
+  if (allowedOrigins.includes(origin)) return true;
+  return envVars.NODE_ENV !== 'production' && DEV_LAN_ORIGIN_RE.test(origin);
+};
+
 const config = Object.freeze({
   port: envVars.PORT,
   nodeEnv: envVars.NODE_ENV,
@@ -55,10 +68,8 @@ const config = Object.freeze({
   },
   redis: { url: envVars.REDIS_URL },
   cors: {
-    allowedOrigins: [...new Set([
-      ...envVars.ALLOWED_ORIGINS.split(',').map((origin) => origin.trim()).filter(Boolean),
-      'https://vampune.vercel.app',
-    ])],
+    allowedOrigins,
+    isOriginAllowed,
   },
   upload: { dir: envVars.UPLOAD_DIR, maxFileSize: envVars.MAX_FILE_SIZE },
   billing: { maxDiscountPct: envVars.MAX_DISCOUNT_PCT },

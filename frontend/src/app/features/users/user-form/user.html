@@ -36,8 +36,9 @@
       </form>
     </mat-dialog-content>
     <mat-dialog-actions align="end">
-      <button mat-button (click)="dialogRef.close()">Cancel</button>
+      <button mat-button [disabled]="saving" (click)="dialogRef.close()">Cancel</button>
       <button mat-raised-button color="primary" [disabled]="form.invalid || saving" (click)="save()">
+        <mat-spinner *ngIf="saving" diameter="18" class="btn-spinner"></mat-spinner>
         {{ saving ? 'Saving…' : 'Save' }}
       </button>
     </mat-dialog-actions>

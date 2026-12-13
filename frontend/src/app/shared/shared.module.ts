@@ -9,6 +9,7 @@ import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
 import { MatPaginatorModule } from '@angular/material/paginator';
+import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatSelectModule } from '@angular/material/select';
 import { MatSnackBarModule } from '@angular/material/snack-bar';
@@ -34,7 +35,7 @@ import { StatusBadgeComponent } from './components/status-badge/status-badge.com
 
 const MATERIAL_MODULES = [
   MatButtonModule, MatCardModule, MatDialogModule, MatFormFieldModule,
-  MatIconModule, MatInputModule, MatPaginatorModule, MatProgressSpinnerModule,
+  MatIconModule, MatInputModule, MatPaginatorModule, MatProgressBarModule, MatProgressSpinnerModule,
   MatSelectModule, MatSnackBarModule, MatTableModule, MatToolbarModule,
   MatChipsModule, MatBadgeModule, MatTooltipModule, MatMenuModule,
   MatSidenavModule, MatListModule, MatTabsModule, MatCheckboxModule,

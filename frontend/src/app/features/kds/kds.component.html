@@ -6,8 +6,10 @@
         Read-only kitchen view — orders appear here immediately for preparation and manual KOT printing.
       </div>
     </div>
-    <button mat-stroked-button (click)="loadOrders()">
-      <mat-icon>refresh</mat-icon> Refresh
+    <button mat-stroked-button [disabled]="refreshing || loading" (click)="loadOrders()">
+      <mat-spinner *ngIf="refreshing" diameter="16" class="btn-spinner"></mat-spinner>
+      <mat-icon *ngIf="!refreshing">refresh</mat-icon>
+      {{ refreshing ? 'Refreshing…' : 'Refresh' }}
     </button>
   </div>
 
@@ -15,7 +17,9 @@
     ⚠ Disconnected — reconnecting…
   </div>
 
-  <div *ngIf="orders.length === 0" class="kds-empty">
+  <app-loading-spinner *ngIf="loading"></app-loading-spinner>
+
+  <div *ngIf="!loading && orders.length === 0" class="kds-empty">
     <mat-icon class="kds-empty-icon">kitchen</mat-icon>
     <p>No active KOT orders</p>
   </div>

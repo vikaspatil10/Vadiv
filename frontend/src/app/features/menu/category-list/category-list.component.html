@@ -10,7 +10,8 @@
       <mat-icon>add</mat-icon> Add Category
     </button>
   </div>
-  <div cdkDropList (cdkDropListDropped)="drop($event)" class="category-list">
+  <app-loading-spinner *ngIf="loading"></app-loading-spinner>
+  <div *ngIf="!loading" cdkDropList (cdkDropListDropped)="drop($event)" class="category-list">
     <mat-card *ngFor="let cat of categories" cdkDrag class="category-card">
       <mat-icon *ngIf="isAdmin" cdkDragHandle class="drag-handle">drag_handle</mat-icon>
       <div class="category-info">
@@ -20,8 +21,11 @@
       <div class="category-actions">
         <app-status-badge [status]="cat.isActive ? 'active' : 'inactive'"></app-status-badge>
         <ng-container *ngIf="isAdmin">
-          <button mat-icon-button matTooltip="Edit" aria-label="Edit category" (click)="openForm(cat)"><mat-icon>edit</mat-icon></button>
-          <button mat-icon-button color="warn" matTooltip="Delete" aria-label="Delete category" (click)="remove(cat)"><mat-icon>delete</mat-icon></button>
+          <button mat-icon-button matTooltip="Edit" aria-label="Edit category" [disabled]="busyCategoryId === cat._id" (click)="openForm(cat)"><mat-icon>edit</mat-icon></button>
+          <button mat-icon-button color="warn" matTooltip="Delete" aria-label="Delete category" [disabled]="busyCategoryId === cat._id" (click)="remove(cat)">
+            <mat-spinner *ngIf="busyCategoryId === cat._id" diameter="18"></mat-spinner>
+            <mat-icon *ngIf="busyCategoryId !== cat._id">delete</mat-icon>
+          </button>
         </ng-container>
       </div>
     </mat-card>

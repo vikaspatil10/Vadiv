@@ -5,6 +5,7 @@ import { MatSnackBar } from '@angular/material/snack-bar';
 import { filter } from 'rxjs/operators';
 import { AuthService } from './core/services/auth.service';
 import { AppSettingsService } from './core/services/app-settings.service';
+import { LoadingService } from './core/services/loading.service';
 import { SocketService } from './core/services/socket.service';
 import { Branch, User } from './core/models/user.model';
 import { ChangePasswordDialogComponent } from './shared/components/change-password-dialog/change-password-dialog.component';
@@ -24,6 +25,7 @@ export class AppComponent implements OnInit {
   branches: Branch[] = [];
   activeBranchId: string | null = null;
   settings: any = { restaurantName: 'Restaurant POS', currencySymbol: '₹' };
+  loading$ = this.loadingService.loading$;
 
   get isAdminOrSuper(): boolean {
     return this.user?.role === 'admin' || this.user?.role === 'super_admin';
@@ -59,6 +61,7 @@ export class AppComponent implements OnInit {
     private router: Router,
     private authService: AuthService,
     private appSettings: AppSettingsService,
+    private loadingService: LoadingService,
     private socketService: SocketService,
     private dialog: MatDialog,
     private snack: MatSnackBar,

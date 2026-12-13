@@ -9,8 +9,11 @@ export class OrderService {
   private url = `${environment.apiUrl}/orders`;
   constructor(private http: HttpClient) {}
 
-  getOrders(params?: Record<string, string>): Observable<ApiResponse<unknown[]>> {
-    return this.http.get<ApiResponse<unknown[]>>(this.url, { params });
+  getOrders(params?: Record<string, string>, silent = false): Observable<ApiResponse<unknown[]>> {
+    return this.http.get<ApiResponse<unknown[]>>(this.url, {
+      params,
+      ...(silent ? { headers: { 'X-Silent-Loader': '1' } } : {}),
+    });
   }
   getOrder(id: string): Observable<ApiResponse<unknown>> {
     return this.http.get<ApiResponse<unknown>>(`${this.url}/${id}`);

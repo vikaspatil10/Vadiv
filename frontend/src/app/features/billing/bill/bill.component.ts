@@ -18,6 +18,8 @@ import { PrinterSettingsDialogComponent } from '../../../shared/components/print
 })
 export class BillComponent implements OnInit, OnDestroy {
   bill: any = null;
+  paying = false;
+  printing = false;
   restaurantName = 'Restaurant POS';
   currencySymbol = '';
   invoiceFooter = 'Thank you for dining with us!';
@@ -65,10 +67,21 @@ export class BillComponent implements OnInit, OnDestroy {
   }
 
   pay(): void {
+    if (this.paying || this.payForm.invalid) return;
+    this.paying = true;
     const { method, amount } = this.payForm.value;
     this.billingService.recordPayment(this.bill._id, [{ method, amount }]).subscribe({
-      next: res => { this.bill = (res as any).data; this.snack.open('Payment recorded', 'OK', { duration: 3000 }); this.cdr.markForCheck(); },
-      error: err => this.snack.open(err.userMessage || 'Payment failed', 'OK', { duration: 4000 }),
+      next: res => {
+        this.bill = (res as any).data;
+        this.paying = false;
+        this.snack.open('Payment recorded', 'OK', { duration: 3000 });
+        this.cdr.markForCheck();
+      },
+      error: err => {
+        this.paying = false;
+        this.snack.open(err.userMessage || 'Payment failed', 'OK', { duration: 4000 });
+        this.cdr.markForCheck();
+      },
     });
   }
 
@@ -80,7 +93,9 @@ export class BillComponent implements OnInit, OnDestroy {
   }
 
   async printReceipt(): Promise<void> {
-    if (!this.bill) return;
+    if (!this.bill || this.printing) return;
+    this.printing = true;
+    this.cdr.markForCheck();
     try {
       await this.printer.printBill(this.bill);
       if (this.printer.snapshot.mode !== 'browser') {
@@ -88,6 +103,9 @@ export class BillComponent implements OnInit, OnDestroy {
       }
     } catch (err: any) {
       this.snack.open(err?.message || 'Print failed — check Printer Setup', 'OK', { duration: 4000 });
+    } finally {
+      this.printing = false;
+      this.cdr.markForCheck();
     }
   }
 

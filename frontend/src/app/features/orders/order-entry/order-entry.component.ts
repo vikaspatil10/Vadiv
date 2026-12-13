@@ -44,6 +44,10 @@ export class OrderEntryComponent implements OnInit, OnDestroy {
   searchQ = '';
   foodF = '';
   placing = false;
+  loadingTables = true;
+  refreshingTables = false;
+  loadingMenu = true;
+  loadingOrder = false;
   updatingItemId: string | null = null;
   mobileView: 'menu' | 'cart' = 'menu';
   canBill = false;
@@ -96,11 +100,18 @@ export class OrderEntryComponent implements OnInit, OnDestroy {
       this.cdr.markForCheck();
     });
 
-    this.menuService.getItems({ pageSize: '500' } as any).subscribe(r => {
-      const raw = r.data as any;
-      this.allItems = (Array.isArray(raw) ? raw : []).filter((i: any) => !i.isDeleted);
-      this.applyFilter();
-      this.cdr.markForCheck();
+    this.menuService.getItems({ pageSize: '500' } as any).subscribe({
+      next: r => {
+        const raw = r.data as any;
+        this.allItems = (Array.isArray(raw) ? raw : []).filter((i: any) => !i.isDeleted);
+        this.loadingMenu = false;
+        this.applyFilter();
+        this.cdr.markForCheck();
+      },
+      error: () => {
+        this.loadingMenu = false;
+        this.cdr.markForCheck();
+      },
     });
 
     this.subs.push(
@@ -146,15 +157,21 @@ export class OrderEntryComponent implements OnInit, OnDestroy {
       this.socketService.connected.subscribe(connected => {
         if (connected && this.selectedTable) this.refreshActiveOrder(this.selectedTable);
       }),
-      interval(15000).subscribe(() => this.loadTables()),
+      interval(15000).subscribe(() => this.loadTables(true)),
     );
   }
 
   private loadOrderById(orderId: string): void {
+    this.loadingOrder = true;
+    this.cdr.markForCheck();
     this.orderService.getOrder(orderId).subscribe({
       next: (r: any) => {
+        this.loadingOrder = false;
         const order = r.data;
-        if (!order) return;
+        if (!order) {
+          this.cdr.markForCheck();
+          return;
+        }
         this.activeOrder = order;
         this.orderType = order.orderType === 'parcel' || !order.tableId ? 'parcel' : 'dine_in';
         if (this.orderType === 'dine_in' && order.tableId) {
@@ -166,37 +183,53 @@ export class OrderEntryComponent implements OnInit, OnDestroy {
         this.cdr.markForCheck();
       },
       error: () => {
+        this.loadingOrder = false;
         this.snack.open('Could not load order', 'OK', { duration: 3000 });
+        this.cdr.markForCheck();
       },
     });
   }
 
-  loadTables(): void {
-    this.tableService.getTables().subscribe(r => {
-      this.allTables = ((r.data as any) || []).filter((t: any) => !t.isDeleted);
-      if (this.selectedTable?._id) {
-        const match = this.allTables.find(t => t._id === this.selectedTable._id);
-        if (match) this.selectedTable = match;
-      }
-      this.buildSections();
+  loadTables(silent = false): void {
+    if (!silent) {
+      if (this.allTables.length === 0) this.loadingTables = true;
+      else this.refreshingTables = true;
       this.cdr.markForCheck();
+    }
+    this.tableService.getTables(undefined, silent).subscribe({
+      next: r => {
+        this.allTables = ((r.data as any) || []).filter((t: any) => !t.isDeleted);
+        this.loadingTables = false;
+        this.refreshingTables = false;
+        if (this.selectedTable?._id) {
+          const match = this.allTables.find(t => t._id === this.selectedTable._id);
+          if (match) this.selectedTable = match;
+        }
+        this.buildSections();
+        this.cdr.markForCheck();
 
-      this.orderService.getOrders({ pageSize: '200' } as any).subscribe({
-        next: or => {
-          const orders: any[] = (or.data as any) || [];
-          this.allTables.forEach(t => {
-            t.activeOrderCount = orders.filter((o: any) =>
-              (o.tableId?._id || o.tableId) === t._id &&
-              ['pending', 'accepted', 'preparing', 'ready', 'served'].includes(o.status)
-            ).length;
-          });
-          this.buildSections();
-          this.cdr.markForCheck();
-        },
-        error: () => {
-          this.cdr.markForCheck();
-        },
-      });
+        this.orderService.getOrders({ pageSize: '200' }, silent).subscribe({
+          next: or => {
+            const orders: any[] = (or.data as any) || [];
+            this.allTables.forEach(t => {
+              t.activeOrderCount = orders.filter((o: any) =>
+                (o.tableId?._id || o.tableId) === t._id &&
+                ['pending', 'accepted', 'preparing', 'ready', 'served'].includes(o.status)
+              ).length;
+            });
+            this.buildSections();
+            this.cdr.markForCheck();
+          },
+          error: () => {
+            this.cdr.markForCheck();
+          },
+        });
+      },
+      error: () => {
+        this.loadingTables = false;
+        this.refreshingTables = false;
+        this.cdr.markForCheck();
+      },
     });
   }
 

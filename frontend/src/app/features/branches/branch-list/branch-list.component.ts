@@ -18,6 +18,8 @@ import { Branch } from '../../../core/models/user.model';
 })
 export class BranchListComponent implements OnInit {
   branches: Branch[] = [];
+  loading = true;
+  busyBranchId: string | null = null;
   activeBranchId: string | null = null;
   cols = ['code', 'name', 'address', 'status', 'actions'];
 
@@ -41,10 +43,19 @@ export class BranchListComponent implements OnInit {
   }
 
   load(): void {
-    this.branchService.getBranches().subscribe(res => {
-      this.branches = res.data || [];
-      this.authService.loadBranches().subscribe();
-      this.cdr.markForCheck();
+    this.loading = true;
+    this.cdr.markForCheck();
+    this.branchService.getBranches().subscribe({
+      next: res => {
+        this.branches = res.data || [];
+        this.loading = false;
+        this.authService.loadBranches().subscribe();
+        this.cdr.markForCheck();
+      },
+      error: () => {
+        this.loading = false;
+        this.cdr.markForCheck();
+      },
     });
   }
 
@@ -79,9 +90,18 @@ export class BranchListComponent implements OnInit {
     });
     ref.afterClosed().subscribe(ok => {
       if (ok) {
-        this.branchService.deleteBranch(branch._id).subscribe(() => {
-          this.snack.open('Branch removed', 'OK', { duration: 3000 });
-          this.load();
+        this.busyBranchId = branch._id;
+        this.cdr.markForCheck();
+        this.branchService.deleteBranch(branch._id).subscribe({
+          next: () => {
+            this.busyBranchId = null;
+            this.snack.open('Branch removed', 'OK', { duration: 3000 });
+            this.load();
+          },
+          error: () => {
+            this.busyBranchId = null;
+            this.cdr.markForCheck();
+          },
         });
       }
     });

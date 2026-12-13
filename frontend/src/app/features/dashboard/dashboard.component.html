@@ -1,5 +1,8 @@
     <div class="page-container">
 
+      <app-loading-spinner *ngIf="loading && !summary"></app-loading-spinner>
+
+      <ng-container *ngIf="!loading || summary">
       <!-- KPI Cards -->
       <div class="kpi-grid">
         <mat-card class="kpi-card" style="border-top:4px solid #1565c0">
@@ -90,4 +93,5 @@
         </mat-table>
         </div>
       </mat-card>
+      </ng-container>
     </div>

@@ -1,6 +1,6 @@
 import { Component, OnInit, OnDestroy, ChangeDetectionStrategy, ChangeDetectorRef } from '@angular/core';
 import { MatDialog } from '@angular/material/dialog';
-import { Subscription } from 'rxjs';
+import { Subscription, interval, fromEvent } from 'rxjs';
 import { TableService } from '../table.service';
 import { SocketService } from '../../../core/services/socket.service';
 import { TableFormComponent } from '../table-form/table-form.component';
@@ -13,7 +13,9 @@ import { ConfirmDialogComponent } from '../../../shared/components/confirm-dialo
 })
 export class TableListComponent implements OnInit, OnDestroy {
   tables: any[] = [];
-  private sub!: Subscription;
+  loading = true;
+  deletingId: string | null = null;
+  private subs: Subscription[] = [];
 
   constructor(
     private tableService: TableService,
@@ -24,21 +26,49 @@ export class TableListComponent implements OnInit, OnDestroy {
 
   ngOnInit(): void {
     this.load();
-    this.sub = this.socketService.onTableStatusChanged().subscribe(({ tableId, status }) => {
-      const t = this.tables.find(x => x._id === tableId);
-      if (t) { t.status = status; this.cdr.markForCheck(); }
-    });
+    this.subs.push(
+      this.socketService.connected.subscribe(connected => {
+        if (connected) this.load(true);
+      }),
+      this.socketService.onTableStatusChanged().subscribe(({ tableId, status }) => {
+        this.tables = this.tables.map(x => x._id === tableId ? { ...x, status } : x);
+        this.cdr.markForCheck();
+      }),
+      this.socketService.onBillingCompleted().subscribe(({ tableId }) => {
+        if (tableId) {
+          this.tables = this.tables.map(x => x._id === tableId ? { ...x, status: 'available' } : x);
+          this.cdr.markForCheck();
+        }
+      }),
+      interval(15000).subscribe(() => this.load(true)),
+      fromEvent(window, 'focus').subscribe(() => this.load(true)),
+    );
   }
 
-  load(): void {
-    this.tableService.getTables().subscribe(res => {
-      this.tables = (res.data as any) || [];
+  load(silent = false): void {
+    if (!silent && this.tables.length === 0) {
+      this.loading = true;
       this.cdr.markForCheck();
+    }
+    this.tableService.getTables(undefined, silent).subscribe({
+      next: res => {
+        this.tables = (res.data as any) || [];
+        this.loading = false;
+        this.cdr.markForCheck();
+      },
+      error: () => {
+        this.loading = false;
+        this.cdr.markForCheck();
+      },
     });
   }
 
   openForm(table?: any): void {
-    const ref = this.dialog.open(TableFormComponent, { width: '400px', data: table });
+    const ref = this.dialog.open(TableFormComponent, {
+      width: '400px',
+      maxWidth: 'calc(100vw - 32px)',
+      data: table,
+    });
     ref.afterClosed().subscribe(result => { if (result) this.load(); });
   }
 
@@ -46,8 +76,23 @@ export class TableListComponent implements OnInit, OnDestroy {
     const ref = this.dialog.open(ConfirmDialogComponent, {
       data: { title: 'Delete Table', message: `Delete table ${table.tableNumber}?` },
     });
-    ref.afterClosed().subscribe(ok => { if (ok) this.tableService.deleteTable(table._id).subscribe(() => this.load()); });
+    ref.afterClosed().subscribe(ok => {
+      if (ok) {
+        this.deletingId = table._id;
+        this.cdr.markForCheck();
+        this.tableService.deleteTable(table._id).subscribe({
+          next: () => {
+            this.deletingId = null;
+            this.load();
+          },
+          error: () => {
+            this.deletingId = null;
+            this.cdr.markForCheck();
+          },
+        });
+      }
+    });
   }
 
-  ngOnDestroy(): void { this.sub?.unsubscribe(); }
+  ngOnDestroy(): void { this.subs.forEach(s => s.unsubscribe()); }
 }

@@ -45,7 +45,14 @@ const leaveBranchRooms = (socket, branchId, role) => {
  */
 const initSocketIO = (httpServer) => {
   const io = new Server(httpServer, {
-    cors: { origin: config.cors.allowedOrigins, methods: ['GET', 'POST'] },
+    cors: {
+      origin: (origin, callback) => {
+        if (config.cors.isOriginAllowed(origin)) return callback(null, true);
+        callback(new Error(`Socket CORS: origin '${origin}' not allowed`));
+      },
+      methods: ['GET', 'POST'],
+      credentials: true,
+    },
     transports: ['websocket', 'polling'],
   });
 

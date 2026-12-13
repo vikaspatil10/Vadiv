@@ -27,6 +27,8 @@ export class ReportComponent implements OnInit {
   summary: SalesSummaryData | null = null;
   currencySymbol = '₹';
   loaded = false;
+  loading = false;
+  exporting: 'pdf' | 'xlsx' | null = null;
 
   get isSalesSummary(): boolean {
     return this.form?.get('reportType')?.value === 'sales-summary';
@@ -90,18 +92,27 @@ export class ReportComponent implements OnInit {
     if (to) p['to'] = this.formatDate(to);
 
     if (reportType === 'sales-summary') {
-      this.reportService.getSalesSummary(p).subscribe((res: any) => {
-        const data = (res.data || {}) as SalesSummaryData;
-        this.summary = {
-          dailyTotal: data.dailyTotal ?? 0,
-          monthlyTotal: data.monthlyTotal ?? 0,
-          selectedTotal: data.selectedTotal ?? 0,
-          dayWise: Array.isArray(data.dayWise) ? data.dayWise : [],
-        };
-        this.rows = this.summary.dayWise;
-        this.columns = ['date', 'totalRevenue'];
-        this.loaded = true;
-        this.cdr.markForCheck();
+      this.loading = true;
+      this.cdr.markForCheck();
+      this.reportService.getSalesSummary(p).subscribe({
+        next: (res: any) => {
+          const data = (res.data || {}) as SalesSummaryData;
+          this.summary = {
+            dailyTotal: data.dailyTotal ?? 0,
+            monthlyTotal: data.monthlyTotal ?? 0,
+            selectedTotal: data.selectedTotal ?? 0,
+            dayWise: Array.isArray(data.dayWise) ? data.dayWise : [],
+          };
+          this.rows = this.summary.dayWise;
+          this.columns = ['date', 'totalRevenue'];
+          this.loaded = true;
+          this.loading = false;
+          this.cdr.markForCheck();
+        },
+        error: () => {
+          this.loading = false;
+          this.cdr.markForCheck();
+        },
       });
       return;
     }
@@ -117,12 +128,21 @@ export class ReportComponent implements OnInit {
     const obs = reportFns[reportType as string];
     if (!obs) return;
 
-    obs(p).subscribe((res: any) => {
-      const data = Array.isArray(res.data) ? res.data : (res.data ? [res.data] : []);
-      this.rows = data;
-      this.columns = data.length ? Object.keys(data[0]) : [];
-      this.loaded = true;
-      this.cdr.markForCheck();
+    this.loading = true;
+    this.cdr.markForCheck();
+    obs(p).subscribe({
+      next: (res: any) => {
+        const data = Array.isArray(res.data) ? res.data : (res.data ? [res.data] : []);
+        this.rows = data;
+        this.columns = data.length ? Object.keys(data[0]) : [];
+        this.loaded = true;
+        this.loading = false;
+        this.cdr.markForCheck();
+      },
+      error: () => {
+        this.loading = false;
+        this.cdr.markForCheck();
+      },
     });
   }
 
@@ -163,14 +183,25 @@ export class ReportComponent implements OnInit {
   }
 
   exportFile(format: 'pdf' | 'xlsx'): void {
+    if (this.exporting) return;
+    this.exporting = format;
+    this.cdr.markForCheck();
     const params = { ...this.getParams(), format };
-    this.reportService.exportReport(params).subscribe(blob => {
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `${this.form.value.reportType}.${format}`;
-      a.click();
-      URL.revokeObjectURL(url);
+    this.reportService.exportReport(params).subscribe({
+      next: blob => {
+        this.exporting = null;
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `${this.form.value.reportType}.${format}`;
+        a.click();
+        URL.revokeObjectURL(url);
+        this.cdr.markForCheck();
+      },
+      error: () => {
+        this.exporting = null;
+        this.cdr.markForCheck();
+      },
     });
   }
 }

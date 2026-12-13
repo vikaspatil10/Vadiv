@@ -20,6 +20,7 @@
       <div *ngIf="errorMsg" role="alert" aria-live="assertive" class="error-msg">{{ errorMsg }}</div>
       <button mat-raised-button color="primary" type="submit" class="login-submit"
         [disabled]="form.invalid || loading">
+        <mat-spinner *ngIf="loading" diameter="18" class="btn-spinner"></mat-spinner>
         {{ loading ? 'Signing in…' : 'Sign In' }}
       </button>
     </form>

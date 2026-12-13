@@ -11,7 +11,9 @@
     </button>
   </div>
 
-  <mat-card>
+  <app-loading-spinner *ngIf="loading"></app-loading-spinner>
+
+  <mat-card *ngIf="!loading">
     <div class="table-scroll">
       <table mat-table [dataSource]="branches" class="branch-table">
         <ng-container matColumnDef="code">
@@ -50,14 +52,15 @@
           <th mat-header-cell *matHeaderCellDef>Actions</th>
           <td mat-cell *matCellDef="let b" class="actions-cell">
             <button mat-stroked-button color="primary" class="manage-btn"
-              [disabled]="b._id === activeBranchId" (click)="switchToBranch(b)">
+              [disabled]="b._id === activeBranchId || busyBranchId === b._id" (click)="switchToBranch(b)">
               <mat-icon>login</mat-icon> Manage
             </button>
-            <button mat-icon-button matTooltip="Edit" aria-label="Edit branch" (click)="openForm(b)">
+            <button mat-icon-button matTooltip="Edit" aria-label="Edit branch" [disabled]="busyBranchId === b._id" (click)="openForm(b)">
               <mat-icon>edit</mat-icon>
             </button>
-            <button mat-icon-button color="warn" matTooltip="Delete" aria-label="Delete branch" (click)="delete(b)">
-              <mat-icon>delete</mat-icon>
+            <button mat-icon-button color="warn" matTooltip="Delete" aria-label="Delete branch" [disabled]="busyBranchId === b._id" (click)="delete(b)">
+              <mat-spinner *ngIf="busyBranchId === b._id" diameter="18"></mat-spinner>
+              <mat-icon *ngIf="busyBranchId !== b._id">delete</mat-icon>
             </button>
           </td>
         </ng-container>

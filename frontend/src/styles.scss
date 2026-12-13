@@ -46,6 +46,17 @@ body { margin: 0; font-family: Roboto, "Helvetica Neue", sans-serif; }
   -webkit-overflow-scrolling: touch;
 }
 
+.btn-spinner {
+  display: inline-block !important;
+  vertical-align: middle;
+  margin-right: 6px;
+}
+
+.mat-mdc-raised-button .btn-spinner circle,
+.mat-mdc-unelevated-button .btn-spinner circle {
+  stroke: currentColor !important;
+}
+
 @media (max-width: 960px) {
   .page-container { padding: 16px; }
 }

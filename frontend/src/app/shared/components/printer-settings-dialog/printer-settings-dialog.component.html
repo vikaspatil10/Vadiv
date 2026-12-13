@@ -34,7 +34,8 @@
           </span>
         </div>
         <button mat-raised-button color="primary" type="button" [disabled]="busy" (click)="pairBluetooth()">
-          <mat-icon>bluetooth_searching</mat-icon> {{ printer.isBluetoothConnected ? 'Switch' : 'Pair / Connect' }}
+          <mat-spinner *ngIf="busy" diameter="18" class="btn-spinner"></mat-spinner>
+          <mat-icon *ngIf="!busy">bluetooth_searching</mat-icon> {{ busy ? 'Connecting…' : (printer.isBluetoothConnected ? 'Switch' : 'Pair / Connect') }}
         </button>
       </div>
       <div class="bluetooth-note">
@@ -64,7 +65,8 @@
 </mat-dialog-content>
 <mat-dialog-actions align="end">
   <button mat-stroked-button type="button" [disabled]="busy" (click)="testPrint()">
-    <mat-icon>receipt</mat-icon> Test Print
+    <mat-spinner *ngIf="busy" diameter="16" class="btn-spinner"></mat-spinner>
+    <mat-icon *ngIf="!busy">receipt</mat-icon> {{ busy ? 'Printing…' : 'Test Print' }}
   </button>
   <button mat-raised-button color="primary" type="button" (click)="dialogRef.close()">Done</button>
 </mat-dialog-actions>

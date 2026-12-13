@@ -31,8 +31,9 @@
               </mat-form-field>
             </div>
             <div style="display:flex;gap:8px;margin-top:4px">
-              <button mat-raised-button color="primary" (click)="saveInfo()" [disabled]="saving" style="min-height:44px">
-                <mat-icon>save</mat-icon> {{ saving ? 'Saving…' : 'Save Info' }}
+              <button mat-raised-button color="primary" (click)="saveInfo()" [disabled]="savingInfo" style="min-height:44px">
+                <mat-spinner *ngIf="savingInfo" diameter="18" class="btn-spinner"></mat-spinner>
+                <mat-icon *ngIf="!savingInfo">save</mat-icon> {{ savingInfo ? 'Saving…' : 'Save Info' }}
               </button>
             </div>
           </form>
@@ -49,8 +50,9 @@
                 <mat-label>Max Discount Allowed (%)</mat-label>
                 <input matInput type="number" formControlName="maxDiscountPercentage" min="0" max="100">
               </mat-form-field>
-              <button mat-raised-button color="primary" (click)="saveDiscount()" [disabled]="saving" style="min-height:44px">
-                <mat-icon>save</mat-icon> Save
+              <button mat-raised-button color="primary" (click)="saveDiscount()" [disabled]="savingDiscount" style="min-height:44px">
+                <mat-spinner *ngIf="savingDiscount" diameter="18" class="btn-spinner"></mat-spinner>
+                <mat-icon *ngIf="!savingDiscount">save</mat-icon> {{ savingDiscount ? 'Saving…' : 'Save' }}
               </button>
             </div>
           </form>

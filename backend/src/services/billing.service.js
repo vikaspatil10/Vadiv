@@ -179,7 +179,8 @@ const recordPayment = async (billId, { transactions }, recordedBy, branchId) => 
       await tableRepo.updateStatus(tableId, 'available', branchId);
       emitToBranch(branchId, 'table:status_changed', { tableId, status: 'available' });
     }
-    emitToBranch(branchId, 'billing:completed', { tableId, billId });
+    emitToBranch(branchId, 'order:status_changed', { orderId, status: 'completed', updatedAt: new Date() });
+    emitToBranch(branchId, 'billing:completed', { tableId, billId, orderId });
   }
 
   return billRepo.findById(billId, branchId);
@@ -200,11 +201,13 @@ const cancelBill = async (billId, { reason }, userId, branchId) => {
   );
 
   // Revert order to active KOT state
+  const revertedOrderId = bill.orderId?._id?.toString?.() || bill.orderId?.toString?.() || bill.orderId;
   await orderRepo.updateById(
-    bill.orderId._id || bill.orderId,
+    revertedOrderId,
     { $set: { status: 'pending', updatedBy: userId } },
     branchId
   );
+  emitToBranch(branchId, 'order:status_changed', { orderId: revertedOrderId, status: 'pending', updatedAt: new Date() });
 
   return billRepo.findById(billId, branchId);
 };

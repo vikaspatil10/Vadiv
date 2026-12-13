@@ -9,7 +9,12 @@ export class DashboardService {
   private url = `${environment.apiUrl}/dashboard`;
   constructor(private http: HttpClient) {}
 
-  getSummary(): Observable<ApiResponse<unknown>> { return this.http.get<ApiResponse<unknown>>(`${this.url}/summary`); }
+  getSummary(silent = false): Observable<ApiResponse<unknown>> {
+    return this.http.get<ApiResponse<unknown>>(
+      `${this.url}/summary`,
+      silent ? { headers: { 'X-Silent-Loader': '1' } } : undefined,
+    );
+  }
   getRevenueTrend(): Observable<ApiResponse<unknown[]>> { return this.http.get<ApiResponse<unknown[]>>(`${this.url}/revenue-trend`); }
   getWaiterPerformance(): Observable<ApiResponse<unknown[]>> { return this.http.get<ApiResponse<unknown[]>>(`${this.url}/waiter-performance`); }
   getKitchenEfficiency(): Observable<ApiResponse<unknown[]>> { return this.http.get<ApiResponse<unknown[]>>(`${this.url}/kitchen-efficiency`); }

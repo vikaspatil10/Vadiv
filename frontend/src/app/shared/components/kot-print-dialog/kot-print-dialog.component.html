@@ -58,6 +58,7 @@
 <mat-dialog-actions align="end">
   <button mat-button type="button" (click)="dialogRef.close()">Close</button>
   <button mat-raised-button color="primary" type="button" [disabled]="printing" (click)="printKot()">
-    <mat-icon>print</mat-icon> {{ printing ? 'Printing…' : 'Print KOT' }}
+    <mat-spinner *ngIf="printing" diameter="18" class="btn-spinner"></mat-spinner>
+    <mat-icon *ngIf="!printing">print</mat-icon> {{ printing ? 'Printing…' : 'Print KOT' }}
   </button>
 </mat-dialog-actions>

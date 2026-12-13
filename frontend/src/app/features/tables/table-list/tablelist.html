@@ -5,7 +5,8 @@
           <mat-icon>add</mat-icon> Add Table
         </button>
       </div>
-      <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(min(170px,calc(50% - 6px)),1fr));gap:12px">
+      <app-loading-spinner *ngIf="loading && tables.length === 0"></app-loading-spinner>
+      <div *ngIf="!loading || tables.length > 0" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(min(170px,calc(50% - 6px)),1fr));gap:12px">
         <mat-card *ngFor="let table of tables"
           [style.border-top]="'4px solid ' + (table.status === 'occupied' ? '#e65100' : table.status === 'billing' ? '#1565c0' : '#2e7d32')"
           style="padding: 14px; background-color: #fff;">
@@ -15,8 +16,11 @@
             <app-status-badge [status]="table.status"></app-status-badge>
           </div>
           <mat-card-actions class="cardactionstablelist" style="padding:8px 0 0;margin-top:8px">
-            <button mat-icon-button aria-label="Edit table" (click)="openForm(table)"><mat-icon>edit</mat-icon></button>
-            <button mat-icon-button color="warn" aria-label="Delete table" (click)="deleteTable(table)"><mat-icon>delete</mat-icon></button>
+            <button mat-icon-button aria-label="Edit table" [disabled]="deletingId === table._id" (click)="openForm(table)"><mat-icon>edit</mat-icon></button>
+            <button mat-icon-button color="warn" aria-label="Delete table" [disabled]="deletingId === table._id" (click)="deleteTable(table)">
+              <mat-spinner *ngIf="deletingId === table._id" diameter="18"></mat-spinner>
+              <mat-icon *ngIf="deletingId !== table._id">delete</mat-icon>
+            </button>
           </mat-card-actions>
         </mat-card>
       </div>

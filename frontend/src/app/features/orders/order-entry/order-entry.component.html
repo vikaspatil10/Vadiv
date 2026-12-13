@@ -13,11 +13,17 @@
         <button mat-stroked-button routerLink="/orders">
           <mat-icon>receipt_long</mat-icon> Active Orders
         </button>
-        <button mat-stroked-button (click)="loadTables()">
-          <mat-icon>refresh</mat-icon> Refresh
+        <button mat-stroked-button [disabled]="refreshingTables || loadingTables" (click)="loadTables()">
+          <mat-spinner *ngIf="refreshingTables" diameter="16" class="btn-spinner"></mat-spinner>
+          <mat-icon *ngIf="!refreshingTables">refresh</mat-icon>
+          {{ refreshingTables ? 'Refreshing…' : 'Refresh' }}
         </button>
       </div>
     </div>
+
+    <app-loading-spinner *ngIf="loadingTables && tableSections.length === 0"></app-loading-spinner>
+
+    <ng-container *ngIf="!loadingTables || tableSections.length > 0">
 
     <!-- Takeaway / Parcel Section -->
     <div class="section-block">
@@ -45,6 +51,7 @@
         </div>
       </div>
     </div>
+    </ng-container>
   </div>
 
   <!-- ══ STEP 2: Menu + Cart for Selected Table / Parcel ══ -->
@@ -113,6 +120,7 @@
         </div>
 
         <div class="menu-grid">
+          <app-loading-spinner *ngIf="loadingMenu && allItems.length === 0" style="grid-column:1/-1"></app-loading-spinner>
           <div *ngFor="let item of filteredItems"
             class="item-card" [class.unavailable]="!item.available"
             (click)="addToCart(item)">
@@ -123,7 +131,7 @@
             <div style="font-size:12px;font-weight:500;line-height:1.3;margin-bottom:5px;color:#212121">{{ item.name }}</div>
             <div style="font-size:14px;font-weight:700;color:#1a237e">₹{{ item.price }}</div>
           </div>
-          <div *ngIf="filteredItems.length===0" style="grid-column:1/-1;text-align:center;padding:40px;color:#bbb">
+          <div *ngIf="!loadingMenu && filteredItems.length===0" style="grid-column:1/-1;text-align:center;padding:40px;color:#bbb">
             <mat-icon style="font-size:36px;width:36px;height:36px">search_off</mat-icon>
             <p>No items found</p>
           </div>
@@ -240,15 +248,17 @@
                 style="width:100%;height:42px;font-size:14px;font-weight:500;letter-spacing:0.3px"
                 [disabled]="cart.length===0 || placing"
                 (click)="placeOrder(true)">
-                <mat-icon>print</mat-icon>
+                <mat-spinner *ngIf="placing" diameter="18" class="btn-spinner"></mat-spinner>
+                <mat-icon *ngIf="!placing">print</mat-icon>
                 {{ placing ? 'Saving…' : (activeOrder ? 'Add & Print KOT' : 'Save & Print KOT') }}
               </button>
               <button mat-stroked-button color="primary"
                 style="width:100%;height:36px;font-size:13px"
                 [disabled]="cart.length===0 || placing"
                 (click)="placeOrder(false)">
-                <mat-icon>{{ activeOrder ? 'add_circle' : 'send' }}</mat-icon>
-                {{ activeOrder ? 'Add Without Printing' : 'Save Order Only' }}
+                <mat-spinner *ngIf="placing" diameter="16" class="btn-spinner"></mat-spinner>
+                <mat-icon *ngIf="!placing">{{ activeOrder ? 'add_circle' : 'send' }}</mat-icon>
+                {{ placing ? 'Saving…' : (activeOrder ? 'Add Without Printing' : 'Save Order Only') }}
               </button>
             </div>
           </ng-container>

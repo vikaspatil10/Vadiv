@@ -7,6 +7,7 @@ import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
 import { MatSelectModule } from '@angular/material/select';
 import { MatIconModule } from '@angular/material/icon';
+import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatSnackBar, MatSnackBarModule } from '@angular/material/snack-bar';
 import { PaperWidth, PrinterMode, ThermalPrinterService } from '../../../core/services/thermal-printer.service';
 
@@ -22,6 +23,7 @@ import { PaperWidth, PrinterMode, ThermalPrinterService } from '../../../core/se
     MatInputModule,
     MatSelectModule,
     MatIconModule,
+    MatProgressSpinnerModule,
     MatSnackBarModule,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,

@@ -3,7 +3,7 @@ import { FormControl } from '@angular/forms';
 import { Router } from '@angular/router';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { MatDialog } from '@angular/material/dialog';
-import { Subscription } from 'rxjs';
+import { Subscription, interval, fromEvent } from 'rxjs';
 import { OrderService } from '../order.service';
 import { SocketService } from '../../../core/services/socket.service';
 import { ConfirmDialogComponent } from '../../../shared/components/confirm-dialog/confirm-dialog.component';
@@ -20,6 +20,8 @@ const ACTIVE_STATUSES = ['pending', 'accepted', 'preparing', 'ready', 'served'];
 })
 export class OrderListComponent implements OnInit, OnDestroy {
   orders: any[] = [];
+  loading = true;
+  cancellingId: string | null = null;
   statusFilter = new FormControl('');
   orderTypeFilter = new FormControl('');
   role = '';
@@ -72,13 +74,33 @@ export class OrderListComponent implements OnInit, OnDestroy {
       this.socketService.onOrderCancelled().subscribe(({ orderId }) => {
         this.mergeOrder(orderId, { status: 'cancelled' });
       }),
+      this.socketService.onBillingCompleted().subscribe(({ orderId }) => {
+        if (orderId) this.mergeOrder(orderId, { status: 'completed' });
+        else this.load();
+      }),
+      this.socketService.onOrderSplit().subscribe(() => {
+        this.load();
+      }),
+      interval(10000).subscribe(() => this.load(true)),
+      fromEvent(window, 'focus').subscribe(() => this.load(true)),
     );
   }
 
-  load(): void {
-    this.orderService.getOrders({ pageSize: '100' } as any).subscribe(res => {
-      this.orders = (res.data as any) || [];
+  load(silent = false): void {
+    if (!silent && this.orders.length === 0) {
+      this.loading = true;
       this.cdr.markForCheck();
+    }
+    this.orderService.getOrders({ pageSize: '100' }, silent).subscribe({
+      next: res => {
+        this.orders = (res.data as any) || [];
+        this.loading = false;
+        this.cdr.markForCheck();
+      },
+      error: () => {
+        this.loading = false;
+        this.cdr.markForCheck();
+      },
     });
   }
 
@@ -112,15 +134,22 @@ export class OrderListComponent implements OnInit, OnDestroy {
     });
     ref.afterClosed().subscribe(ok => {
       if (ok) {
+        this.cancellingId = order._id;
+        this.cdr.markForCheck();
         this.orderService.cancelOrder(order._id, 'Cancelled by staff').subscribe({
           next: res => {
+            this.cancellingId = null;
             const updated = (res as any).data;
             if (updated) this.upsertOrder(updated);
             else this.mergeOrder(order._id, { status: 'cancelled' });
             this.snack.open('Order cancelled', 'OK', { duration: 2000 });
             this.cdr.markForCheck();
           },
-          error: err => this.snack.open(err.error?.message || 'Failed', 'OK', { duration: 4000 }),
+          error: err => {
+            this.cancellingId = null;
+            this.snack.open(err.error?.message || 'Failed', 'OK', { duration: 4000 });
+            this.cdr.markForCheck();
+          },
         });
       }
     });

@@ -10,14 +10,22 @@ import { environment } from '../../../environments/environment';
 })
 export class AuditComponent implements OnInit {
   logs: any[] = [];
+  loading = true;
   cols = ['actorId', 'actionType', 'resourceType', 'createdAt'];
 
   constructor(private http: HttpClient, private cdr: ChangeDetectorRef) {}
 
   ngOnInit(): void {
-    this.http.get<any>(`${environment.apiUrl}/audit-logs`).subscribe(res => {
-      this.logs = res.data || [];
-      this.cdr.markForCheck();
+    this.http.get<any>(`${environment.apiUrl}/audit-logs`).subscribe({
+      next: res => {
+        this.logs = res.data || [];
+        this.loading = false;
+        this.cdr.markForCheck();
+      },
+      error: () => {
+        this.loading = false;
+        this.cdr.markForCheck();
+      },
     });
   }
 }

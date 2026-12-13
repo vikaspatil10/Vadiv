@@ -157,7 +157,9 @@ const updateOrderItemQuantity = async (orderId, itemId, { quantity }, userId, br
   await orderItemRepo.updateById(itemId, { $set: { quantity } });
   await orderRepo.updateById(orderId, { $set: { updatedBy: userId } }, branchId);
 
-  return populateAndReturn(orderId, branchId);
+  const populated = await populateAndReturn(orderId, branchId);
+  emitToBranch(branchId, 'order:updated', { orderId, changes: populated });
+  return populated;
 };
 
 const cancelOrderItem = async (orderId, itemId, userId, branchId) => {
@@ -174,9 +176,11 @@ const cancelOrderItem = async (orderId, itemId, userId, branchId) => {
   await orderItemRepo.updateById(itemId, { $set: { status: 'cancelled' } });
   await orderRepo.updateById(orderId, { $set: { updatedBy: userId } }, branchId);
 
+  const populated = await populateAndReturn(orderId, branchId);
   emitToBranch(branchId, 'order:item_cancelled', { orderId, itemId, status: 'cancelled' });
+  emitToBranch(branchId, 'order:updated', { orderId, changes: populated });
 
-  return populateAndReturn(orderId, branchId);
+  return populated;
 };
 
 const updateOrderStatus = async (orderId, { status: newStatus, reason }, userId, branchId) => {

@@ -9,8 +9,11 @@ export class TableService {
   private url = `${environment.apiUrl}/tables`;
   constructor(private http: HttpClient) {}
 
-  getTables(params?: Record<string, string>): Observable<ApiResponse<unknown[]>> {
-    return this.http.get<ApiResponse<unknown[]>>(this.url, { params });
+  getTables(params?: Record<string, string>, silent = false): Observable<ApiResponse<unknown[]>> {
+    return this.http.get<ApiResponse<unknown[]>>(this.url, {
+      params,
+      ...(silent ? { headers: { 'X-Silent-Loader': '1' } } : {}),
+    });
   }
   getTable(id: string): Observable<ApiResponse<unknown>> {
     return this.http.get<ApiResponse<unknown>>(`${this.url}/${id}`);

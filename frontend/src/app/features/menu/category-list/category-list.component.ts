@@ -15,6 +15,8 @@ import { ConfirmDialogComponent } from '../../../shared/components/confirm-dialo
 })
 export class CategoryListComponent implements OnInit {
   categories: any[] = [];
+  loading = true;
+  busyCategoryId: string | null = null;
   isAdmin = false;
 
   constructor(
@@ -32,9 +34,18 @@ export class CategoryListComponent implements OnInit {
   }
 
   load(): void {
-    this.menuService.getCategories().subscribe(res => {
-      this.categories = (res.data as any) || [];
-      this.cdr.markForCheck();
+    this.loading = true;
+    this.cdr.markForCheck();
+    this.menuService.getCategories().subscribe({
+      next: res => {
+        this.categories = (res.data as any) || [];
+        this.loading = false;
+        this.cdr.markForCheck();
+      },
+      error: () => {
+        this.loading = false;
+        this.cdr.markForCheck();
+      },
     });
   }
 
@@ -67,9 +78,18 @@ export class CategoryListComponent implements OnInit {
     });
     ref.afterClosed().subscribe(ok => {
       if (!ok) return;
-      this.menuService.deleteCategory(category._id).subscribe(() => {
-        this.snack.open('Category deleted', 'OK', { duration: 2500 });
-        this.load();
+      this.busyCategoryId = category._id;
+      this.cdr.markForCheck();
+      this.menuService.deleteCategory(category._id).subscribe({
+        next: () => {
+          this.busyCategoryId = null;
+          this.snack.open('Category deleted', 'OK', { duration: 2500 });
+          this.load();
+        },
+        error: () => {
+          this.busyCategoryId = null;
+          this.cdr.markForCheck();
+        },
       });
     });
   }

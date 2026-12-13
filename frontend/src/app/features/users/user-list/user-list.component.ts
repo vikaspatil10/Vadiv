@@ -14,6 +14,8 @@ import { PasswordResetDialogComponent } from '../password-reset-dialog/password-
 })
 export class UserListComponent implements OnInit {
   users: any[] = [];
+  loading = true;
+  busyUserId: string | null = null;
   isSuperAdmin = false;
   cols = ['name', 'email', 'role', 'status', 'actions'];
   roleFilter = '';
@@ -35,11 +37,20 @@ export class UserListComponent implements OnInit {
   }
 
   load(): void {
+    this.loading = true;
+    this.cdr.markForCheck();
     const params: Record<string, string> = {};
     if (this.roleFilter) params['role'] = this.roleFilter;
-    this.userService.getUsers(params).subscribe(res => {
-      this.users = (res.data as any) || [];
-      this.cdr.markForCheck();
+    this.userService.getUsers(params).subscribe({
+      next: res => {
+        this.users = (res.data as any) || [];
+        this.loading = false;
+        this.cdr.markForCheck();
+      },
+      error: () => {
+        this.loading = false;
+        this.cdr.markForCheck();
+      },
     });
   }
 
@@ -68,7 +79,21 @@ export class UserListComponent implements OnInit {
       data: { title: 'Deactivate User', message: `Deactivate ${user.name}?`, confirmLabel: 'Deactivate' },
     });
     ref.afterClosed().subscribe(ok => {
-      if (ok) this.userService.deactivateUser(user._id).subscribe(() => { this.snack.open('User deactivated', 'OK', { duration: 3000 }); this.load(); });
+      if (ok) {
+        this.busyUserId = user._id;
+        this.cdr.markForCheck();
+        this.userService.deactivateUser(user._id).subscribe({
+          next: () => {
+            this.busyUserId = null;
+            this.snack.open('User deactivated', 'OK', { duration: 3000 });
+            this.load();
+          },
+          error: () => {
+            this.busyUserId = null;
+            this.cdr.markForCheck();
+          },
+        });
+      }
     });
   }
 
@@ -77,7 +102,21 @@ export class UserListComponent implements OnInit {
       data: { title: 'Delete User', message: `Permanently delete ${user.name}?` },
     });
     ref.afterClosed().subscribe(ok => {
-      if (ok) this.userService.deleteUser(user._id).subscribe(() => { this.snack.open('User deleted', 'OK', { duration: 3000 }); this.load(); });
+      if (ok) {
+        this.busyUserId = user._id;
+        this.cdr.markForCheck();
+        this.userService.deleteUser(user._id).subscribe({
+          next: () => {
+            this.busyUserId = null;
+            this.snack.open('User deleted', 'OK', { duration: 3000 });
+            this.load();
+          },
+          error: () => {
+            this.busyUserId = null;
+            this.cdr.markForCheck();
+          },
+        });
+      }
     });
   }
 }

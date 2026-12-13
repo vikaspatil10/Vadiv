@@ -109,6 +109,27 @@ mat-nav-list a {
   flex: 0 0 auto;
 }
 
+.global-loader {
+  position: sticky;
+  top: 64px;
+  z-index: 101;
+  height: 3px;
+}
+
+.auth-loader {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 200;
+}
+
+@media (max-width: 599px) {
+  .global-loader:not(.auth-loader) {
+    top: 56px;
+  }
+}
+
 .page-title {
   flex: 1 1 auto;
   min-width: 0;

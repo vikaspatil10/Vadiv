@@ -1,6 +1,7 @@
-import { Component, Inject, OnInit, ChangeDetectionStrategy } from '@angular/core';
+import { Component, Inject, OnInit, ChangeDetectionStrategy, ChangeDetectorRef } from '@angular/core';
 import { FormBuilder, FormGroup, Validators } from '@angular/forms';
 import { MAT_DIALOG_DATA, MatDialogRef } from '@angular/material/dialog';
+import { MatSnackBar } from '@angular/material/snack-bar';
 import { TableService } from '../table.service';
 
 @Component({
@@ -11,9 +12,12 @@ import { TableService } from '../table.service';
 })
 export class TableFormComponent implements OnInit {
   form!: FormGroup;
+  saving = false;
   constructor(
     private fb: FormBuilder,
     private tableService: TableService,
+    private snack: MatSnackBar,
+    private cdr: ChangeDetectorRef,
     public dialogRef: MatDialogRef<TableFormComponent>,
     @Inject(MAT_DIALOG_DATA) public data: any,
   ) {}
@@ -27,10 +31,22 @@ export class TableFormComponent implements OnInit {
   }
 
   save(): void {
-    if (this.form.invalid) return;
+    if (this.form.invalid || this.saving) return;
+    this.saving = true;
+    this.cdr.markForCheck();
     const obs = this.data
       ? this.tableService.updateTable(this.data._id, this.form.value)
       : this.tableService.createTable(this.form.value);
-    obs.subscribe(() => this.dialogRef.close(true));
+    obs.subscribe({
+      next: () => {
+        this.saving = false;
+        this.dialogRef.close(true);
+      },
+      error: err => {
+        this.saving = false;
+        this.snack.open(err.userMessage || err.error?.message || 'Failed to save table', 'OK', { duration: 4000 });
+        this.cdr.markForCheck();
+      },
+    });
   }
 }

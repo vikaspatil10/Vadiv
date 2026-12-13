@@ -1,7 +1,7 @@
 import { Component, OnInit, OnDestroy, ChangeDetectionStrategy, ChangeDetectorRef } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { MatDialog } from '@angular/material/dialog';
-import { interval, Subscription } from 'rxjs';
+import { interval, Subscription, fromEvent } from 'rxjs';
 import { SocketService } from '../../core/services/socket.service';
 import { AuthService } from '../../core/services/auth.service';
 import { KotPrintDialogComponent } from '../../shared/components/kot-print-dialog/kot-print-dialog.component';
@@ -15,6 +15,8 @@ import { environment } from '../../../environments/environment';
 })
 export class KdsComponent implements OnInit, OnDestroy {
   orders: any[] = [];
+  loading = true;
+  refreshing = false;
   connected = true;
   canPrintKot = false;
   private subs: Subscription[] = [];
@@ -61,16 +63,35 @@ export class KdsComponent implements OnInit, OnDestroy {
       }),
       this.socketService.connected.subscribe(c => {
         this.connected = c;
-        if (c) this.loadOrders();
+        if (c) this.loadOrders(true);
         this.cdr.markForCheck();
       }),
+      interval(10000).subscribe(() => this.loadOrders(true)),
+      fromEvent(window, 'focus').subscribe(() => this.loadOrders(true)),
     );
   }
 
-  loadOrders(): void {
-    this.http.get<any>(`${environment.apiUrl}/kds/orders`).subscribe(res => {
-      this.orders = res.data || [];
+  loadOrders(silent = false): void {
+    if (!silent) {
+      if (this.orders.length === 0) this.loading = true;
+      else this.refreshing = true;
       this.cdr.markForCheck();
+    }
+    this.http.get<any>(
+      `${environment.apiUrl}/kds/orders`,
+      silent ? { headers: { 'X-Silent-Loader': '1' } } : undefined,
+    ).subscribe({
+      next: res => {
+        this.orders = res.data || [];
+        this.loading = false;
+        this.refreshing = false;
+        this.cdr.markForCheck();
+      },
+      error: () => {
+        this.loading = false;
+        this.refreshing = false;
+        this.cdr.markForCheck();
+      },
     });
   }
 

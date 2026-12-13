@@ -14,7 +14,8 @@ export class SettingsComponent implements OnInit {
   settings: Setting[] = [];
   gstSlabs: number[] = [];
   loading = true;
-  saving = false;
+  savingInfo = false;
+  savingDiscount = false;
   cols = ['key', 'value', 'description', 'updatedAt'];
 
   infoForm!: FormGroup;
@@ -69,18 +70,19 @@ export class SettingsComponent implements OnInit {
 
   saveInfo(): void {
     const { restaurantName, currencySymbol, invoiceFooter } = this.infoForm.value;
-    this.saving = true;
+    this.savingInfo = true;
+    this.cdr.markForCheck();
     Promise.all([
       this.settingsService.update('restaurantName', restaurantName).toPromise(),
       this.settingsService.update('currencySymbol', currencySymbol).toPromise(),
       this.settingsService.update('invoiceFooter', invoiceFooter).toPromise(),
     ]).then(() => {
-      this.saving = false;
+      this.savingInfo = false;
       this.snack.open('✅ Restaurant info saved', 'OK', { duration: 2500 });
       this.appSettings.reload();
       this.load();
     }).catch(err => {
-      this.saving = false;
+      this.savingInfo = false;
       this.snack.open(err?.error?.message || 'Failed to save', 'OK', { duration: 4000 });
       this.cdr.markForCheck();
     });
@@ -88,15 +90,16 @@ export class SettingsComponent implements OnInit {
 
   saveDiscount(): void {
     const { maxDiscountPercentage } = this.billingForm.value;
-    this.saving = true;
+    this.savingDiscount = true;
+    this.cdr.markForCheck();
     this.settingsService.update('maxDiscountPercentage', maxDiscountPercentage).subscribe({
       next: () => {
-        this.saving = false;
+        this.savingDiscount = false;
         this.snack.open('✅ Discount limit saved', 'OK', { duration: 2500 });
         this.load();
       },
       error: err => {
-        this.saving = false;
+        this.savingDiscount = false;
         this.snack.open(err?.error?.message || 'Failed to save', 'OK', { duration: 4000 });
         this.cdr.markForCheck();
       },
