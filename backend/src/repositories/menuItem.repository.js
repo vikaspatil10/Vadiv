@@ -1,6 +1,8 @@
 'use strict';
 const MenuItem = require('../models/MenuItem');
 
+const escapeRegex = (str) => str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
 const findAll = async ({ branchId, categoryId, foodType, available, search, skip, pageSize }) => {
   const filter = { branchId, isDeleted: false };
 
@@ -8,19 +10,24 @@ const findAll = async ({ branchId, categoryId, foodType, available, search, skip
   if (foodType) filter.foodType = foodType;
   if (typeof available === 'boolean') filter.available = available;
 
-  let query;
-  if (search) {
-    filter.$text = { $search: search };
-    query = MenuItem.find(filter, { score: { $meta: 'textScore' } })
-      .sort({ score: { $meta: 'textScore' } });
-  } else {
-    query = MenuItem.find(filter).sort({ createdAt: -1 });
+  const trimmedSearch = typeof search === 'string' ? search.trim() : '';
+  if (trimmedSearch) {
+    const terms = trimmedSearch.split(/\s+/).filter(Boolean);
+    if (terms.length === 1) {
+      const regex = new RegExp(escapeRegex(terms[0]), 'i');
+      filter.$or = [{ name: regex }, { description: regex }];
+    } else if (terms.length > 1) {
+      filter.$and = terms.map((term) => {
+        const regex = new RegExp(escapeRegex(term), 'i');
+        return { $or: [{ name: regex }, { description: regex }] };
+      });
+    }
   }
 
   const [items, total] = await Promise.all([
-    query
+    MenuItem.find(filter)
+      .sort({ createdAt: -1 })
       .populate('categoryId', 'name')
-      .populate('createdBy', 'name email')
       .skip(skip)
       .limit(pageSize)
       .lean(),
@@ -35,7 +42,14 @@ const findById = (id, branchId) => {
   if (branchId) filter.branchId = branchId;
   return MenuItem.findOne(filter)
     .populate('categoryId', 'name')
-    .populate('createdBy', 'name email')
+    .lean();
+};
+
+const findByIds = (ids, branchId) => {
+  const filter = { _id: { $in: ids }, isDeleted: false };
+  if (branchId) filter.branchId = branchId;
+  return MenuItem.find(filter)
+    .select('name price gstRate foodType available')
     .lean();
 };
 
@@ -64,4 +78,4 @@ const toggleAvailability = (id, available, branchId) => {
   );
 };
 
-module.exports = { findAll, findById, create, updateById, softDelete, toggleAvailability };
+module.exports = { findAll, findById, findByIds, create, updateById, softDelete, toggleAvailability };

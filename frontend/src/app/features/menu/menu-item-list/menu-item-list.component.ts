@@ -1,9 +1,9 @@
 import { Component, OnInit, OnDestroy, ChangeDetectionStrategy, ChangeDetectorRef } from '@angular/core';
 import { FormControl } from '@angular/forms';
-import { debounceTime, distinctUntilChanged, Subscription } from 'rxjs';
+import { debounceTime, distinctUntilChanged, of, Subject, Subscription, switchMap, catchError } from 'rxjs';
 import { MatDialog } from '@angular/material/dialog';
 import { MatSnackBar } from '@angular/material/snack-bar';
-import { MenuService } from '../menu.service';
+import { MenuService, matchesMenuSearch } from '../menu.service';
 import { SocketService } from '../../../core/services/socket.service';
 import { AuthService } from '../../../core/services/auth.service';
 import { ConfirmDialogComponent } from '../../../shared/components/confirm-dialog/confirm-dialog.component';
@@ -17,6 +17,9 @@ import { CategoryFormComponent } from '../category-form/category-form.component'
 })
 export class MenuItemListComponent implements OnInit, OnDestroy {
   items: any[] = [];
+  private allItems: any[] = [];
+  private useServerSearch = false;
+  private serverSearch$ = new Subject<void>();
   categories: any[] = [];
   loading = true;
   busyItemId: string | null = null;
@@ -39,12 +42,43 @@ export class MenuItemListComponent implements OnInit, OnDestroy {
     const role = this.authService.getCurrentUser()?.role;
     this.isAdmin = role === 'admin' || role === 'super_admin' || role === 'counter_staff';
     if (this.isAdmin) this.cols = [...this.cols, 'actions'];
-    this.loadCategories();
-    this.load();
     this.subs.push(
-      this.searchCtrl.valueChanges.pipe(debounceTime(300), distinctUntilChanged()).subscribe(() => this.load()),
-      this.foodTypeCtrl.valueChanges.subscribe(() => this.load()),
+      this.authService.activeBranchId$.pipe(
+        distinctUntilChanged(),
+      ).subscribe(branchId => {
+        if (!branchId) {
+          this.allItems = [];
+          this.items = [];
+          this.loading = false;
+          this.cdr.markForCheck();
+          return;
+        }
+        this.loadCategories();
+        this.load();
+      }),
+      this.searchCtrl.valueChanges.pipe(debounceTime(150), distinctUntilChanged()).subscribe(() => this.onFilterChange()),
+      this.foodTypeCtrl.valueChanges.subscribe(() => this.onFilterChange()),
+      this.serverSearch$.pipe(
+        switchMap(() => {
+          this.loading = true;
+          this.cdr.markForCheck();
+          const params: Record<string, string> = { pageSize: '500' };
+          const search = (this.searchCtrl.value || '').trim();
+          const foodType = this.foodTypeCtrl.value || '';
+          if (search) params['search'] = search;
+          if (foodType) params['foodType'] = foodType;
+          return this.menuService.getItems(params).pipe(catchError(() => of(null)));
+        }),
+      ).subscribe(res => {
+        this.loading = false;
+        if (res) {
+          this.items = (res.data as any[]) || [];
+        }
+        this.cdr.markForCheck();
+      }),
       this.socketService.onMenuItemAvailabilityChanged().subscribe(({ itemId, available }) => {
+        const allMatch = this.allItems.find(i => i._id === itemId);
+        if (allMatch) allMatch.available = available;
         const item = this.items.find(i => i._id === itemId);
         if (item) { item.available = available; this.cdr.markForCheck(); }
       }),
@@ -61,12 +95,17 @@ export class MenuItemListComponent implements OnInit, OnDestroy {
   load(): void {
     this.loading = true;
     this.cdr.markForCheck();
-    const params: Record<string, string> = {};
-    if (this.searchCtrl.value) params['search'] = this.searchCtrl.value;
-    if (this.foodTypeCtrl.value) params['foodType'] = this.foodTypeCtrl.value;
-    this.menuService.getItems(params).subscribe({
+    this.menuService.getItems({ pageSize: '500' }).subscribe({
       next: res => {
-        this.items = (res.data as any) || [];
+        const raw = (res.data as any[]) || [];
+        const total = (res as any).pagination?.total ?? raw.length;
+        this.allItems = raw;
+        this.useServerSearch = total > raw.length;
+        if (this.useServerSearch && ((this.searchCtrl.value || '').trim() || this.foodTypeCtrl.value)) {
+          this.serverSearch$.next();
+          return;
+        }
+        this.applyLocalFilter();
         this.loading = false;
         this.cdr.markForCheck();
       },
@@ -75,6 +114,23 @@ export class MenuItemListComponent implements OnInit, OnDestroy {
         this.cdr.markForCheck();
       },
     });
+  }
+
+  private onFilterChange(): void {
+    if (this.useServerSearch) {
+      this.serverSearch$.next();
+    } else {
+      this.applyLocalFilter();
+    }
+  }
+
+  private applyLocalFilter(): void {
+    const foodType = this.foodTypeCtrl.value || '';
+    const query = this.searchCtrl.value || '';
+    this.items = this.allItems.filter(item =>
+      (!foodType || item.foodType === foodType) && matchesMenuSearch(item, query)
+    );
+    this.cdr.markForCheck();
   }
 
   toggleAvail(item: any): void {

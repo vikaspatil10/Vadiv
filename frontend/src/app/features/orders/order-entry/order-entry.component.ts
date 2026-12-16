@@ -2,10 +2,10 @@ import { Component, OnInit, OnDestroy, ChangeDetectionStrategy, ChangeDetectorRe
 import { ActivatedRoute, Router } from '@angular/router';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { MatDialog } from '@angular/material/dialog';
-import { Subscription, interval } from 'rxjs';
+import { Subscription } from 'rxjs';
 import { v4 as uuidv4 } from 'uuid';
 import { OrderService } from '../order.service';
-import { MenuService } from '../../menu/menu.service';
+import { MenuService, matchesMenuSearch } from '../../menu/menu.service';
 import { TableService } from '../../tables/table.service';
 import { SocketService } from '../../../core/services/socket.service';
 import { AuthService } from '../../../core/services/auth.service';
@@ -157,7 +157,7 @@ export class OrderEntryComponent implements OnInit, OnDestroy {
       this.socketService.connected.subscribe(connected => {
         if (connected && this.selectedTable) this.refreshActiveOrder(this.selectedTable);
       }),
-      interval(15000).subscribe(() => this.loadTables(true)),
+      this.socketService.fallbackPoll(15000, 45000).subscribe(() => this.loadTables(true)),
     );
   }
 
@@ -320,8 +320,7 @@ export class OrderEntryComponent implements OnInit, OnDestroy {
     if (this.selectedCatId) items = items.filter(i => (i.categoryId?._id || i.categoryId) === this.selectedCatId);
     if (this.foodF) items = items.filter(i => i.foodType === this.foodF);
     if (this.searchQ.trim()) {
-      const q = this.searchQ.toLowerCase();
-      items = items.filter(i => i.name.toLowerCase().includes(q));
+      items = items.filter(i => matchesMenuSearch(i, this.searchQ));
     }
     this.filteredItems = items;
     this.cdr.markForCheck();

@@ -5,8 +5,7 @@ const populateOrder = (query) =>
   query
     .populate('tableId', 'tableNumber section capacity status')
     .populate('waiterId', 'name email')
-    .populate('items')
-    .populate('cancelledBy', 'name email');
+    .populate('items');
 
 const findById = (id, branchId) => {
   const filter = branchId ? { _id: id, branchId } : { _id: id };

@@ -37,6 +37,10 @@ export class ThermalPrinterService {
 
   private bleDevice: any = null;
   private bleCharacteristic: any = null;
+  private readonly logoUrl = 'assets/logo.jpg';
+  private logoPrintDataUrl: string | null = null;
+  private logoEscPosBytes: Uint8Array | null = null;
+  private logoLoadPromise: Promise<void> | null = null;
 
   constructor(
     private appSettings: AppSettingsService,
@@ -147,7 +151,7 @@ export class ThermalPrinterService {
   async printKot(payload: KotPrintPayload): Promise<void> {
     const cfg = this.snapshot;
     if (cfg.mode === 'browser') {
-      this.printHtmlInIframe(this.buildKotHtml(payload, cfg.paperWidth));
+      await this.printHtmlInIframe(this.buildKotHtml(payload, cfg.paperWidth));
       return;
     }
 
@@ -156,9 +160,10 @@ export class ThermalPrinterService {
   }
 
   async printBill(bill: any): Promise<void> {
+    await this.ensureBillLogoReady();
     const cfg = this.snapshot;
     if (cfg.mode === 'browser') {
-      this.printHtmlInIframe(this.buildBillHtml(bill, cfg.paperWidth));
+      await this.printHtmlInIframe(this.buildBillHtml(bill, cfg.paperWidth));
       return;
     }
 
@@ -178,11 +183,127 @@ export class ThermalPrinterService {
       ],
     };
     if (cfg.mode === 'browser') {
-      this.printHtmlInIframe(this.buildKotHtml({ order: sampleOrder }, cfg.paperWidth));
+      await this.printHtmlInIframe(this.buildKotHtml({ order: sampleOrder }, cfg.paperWidth));
       return;
     }
     const bytes = this.buildKotEscPos({ order: sampleOrder }, cfg.paperWidth);
     await this.dispatchEscPos(bytes, 'test');
+  }
+
+  private ensureBillLogoReady(): Promise<void> {
+    if (this.logoPrintDataUrl && this.logoEscPosBytes) {
+      return Promise.resolve();
+    }
+    if (this.logoLoadPromise) {
+      return this.logoLoadPromise;
+    }
+
+    this.logoLoadPromise = new Promise<void>((resolve) => {
+      if (typeof Image === 'undefined' || typeof document === 'undefined') {
+        resolve();
+        return;
+      }
+
+      const timer = setTimeout(() => resolve(), 2000);
+      const img = new Image();
+      img.onload = () => {
+        clearTimeout(timer);
+        try {
+          this.logoPrintDataUrl = this.renderMonochromeDataUrl(img, 180);
+          this.logoEscPosBytes = this.renderEscPosBitmap(img, 144);
+        } catch {
+          // Non-fatal: thermal text header still prints cleanly
+        }
+        resolve();
+      };
+      img.onerror = () => {
+        clearTimeout(timer);
+        resolve();
+      };
+      img.src = new URL(this.logoUrl, document.baseURI).href;
+    });
+
+    return this.logoLoadPromise;
+  }
+
+  private renderMonochromeDataUrl(img: HTMLImageElement, size: number): string {
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return '';
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, size, size);
+    ctx.drawImage(img, 0, 0, size, size);
+    const imgData = ctx.getImageData(0, 0, size, size);
+    const d = imgData.data;
+    for (let i = 0; i < d.length; i += 4) {
+      const lum = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+      if (lum > 165) {
+        d[i] = 255;
+        d[i + 1] = 255;
+        d[i + 2] = 255;
+      } else {
+        const gray = Math.max(0, Math.round(lum * 0.55));
+        d[i] = gray;
+        d[i + 1] = gray;
+        d[i + 2] = gray;
+      }
+    }
+    ctx.putImageData(imgData, 0, 0);
+    return canvas.toDataURL('image/png');
+  }
+
+  private renderEscPosBitmap(img: HTMLImageElement, size: number): Uint8Array {
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return new Uint8Array(0);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, size, size);
+    ctx.drawImage(img, 0, 0, size, size);
+    const d = ctx.getImageData(0, 0, size, size).data;
+    const bytesPerRow = Math.ceil(size / 8);
+    const out = new Uint8Array(8 + bytesPerRow * size);
+    // GS v 0 m xL xH yL yH (raster bit image, normal 203 dpi)
+    out[0] = 0x1d;
+    out[1] = 0x76;
+    out[2] = 0x30;
+    out[3] = 0x00;
+    out[4] = bytesPerRow & 0xff;
+    out[5] = (bytesPerRow >> 8) & 0xff;
+    out[6] = size & 0xff;
+    out[7] = (size >> 8) & 0xff;
+
+    for (let y = 0; y < size; y++) {
+      for (let xByte = 0; xByte < bytesPerRow; xByte++) {
+        let byte = 0;
+        for (let bit = 0; bit < 8; bit++) {
+          const x = xByte * 8 + bit;
+          if (x < size) {
+            const idx = (y * size + x) * 4;
+            const lum = 0.299 * d[idx] + 0.587 * d[idx + 1] + 0.114 * d[idx + 2];
+            if (lum < 150 && d[idx + 3] > 128) {
+              byte |= 0x80 >> bit;
+            }
+          }
+        }
+        out[8 + y * bytesPerRow + xByte] = byte;
+      }
+    }
+    return out;
+  }
+
+  private concatBytes(...chunks: Uint8Array[]): Uint8Array {
+    const total = chunks.reduce((s, c) => s + c.length, 0);
+    const out = new Uint8Array(total);
+    let offset = 0;
+    for (const c of chunks) {
+      out.set(c, offset);
+      offset += c.length;
+    }
+    return out;
   }
 
   private async dispatchEscPos(bytes: Uint8Array, kind: string): Promise<void> {
@@ -318,7 +439,13 @@ export class ThermalPrinterService {
       0x1d, 0x56, 0x42, 0x00, // partial cut
     );
 
-    return this.encodeEscPos(cmds);
+    const textBytes = this.encodeEscPos(cmds);
+    if (this.logoEscPosBytes && this.logoEscPosBytes.length > 8) {
+      const logoHeader = new Uint8Array([0x1b, 0x40, 0x1b, 0x61, 0x01]);
+      const logoFeed = new Uint8Array([0x0a]);
+      return this.concatBytes(logoHeader, this.logoEscPosBytes, logoFeed, textBytes);
+    }
+    return textBytes;
   }
 
   private buildBillEscPos(bill: any, paper: PaperWidth): Uint8Array {
@@ -328,6 +455,7 @@ export class ThermalPrinterService {
     const cur = (settings.currencySymbol || 'Rs.').replace(/₹/g, 'Rs.');
     const isParcel = bill.orderType === 'parcel' || !bill.tableId;
     const tableNum = bill.tableId?.tableNumber || '-';
+    const logoSrc = this.logoPrintDataUrl || (typeof document !== 'undefined' ? new URL(this.logoUrl, document.baseURI).href : this.logoUrl);
     const items = Array.isArray(bill.items) ? bill.items : [];
 
     const cmds: Array<number | string> = [
@@ -384,7 +512,13 @@ export class ThermalPrinterService {
       0x1d, 0x56, 0x42, 0x00,
     );
 
-    return this.encodeEscPos(cmds);
+    const textBytes = this.encodeEscPos(cmds);
+    if (this.logoEscPosBytes && this.logoEscPosBytes.length > 8) {
+      const logoHeader = new Uint8Array([0x1b, 0x40, 0x1b, 0x61, 0x01]);
+      const logoFeed = new Uint8Array([0x0a]);
+      return this.concatBytes(logoHeader, this.logoEscPosBytes, logoFeed, textBytes);
+    }
+    return textBytes;
   }
 
   // ── Thermal HTML Builders (Browser Print) ──────────────────────────────────
@@ -430,6 +564,7 @@ export class ThermalPrinterService {
     body { font-family: 'Courier New', monospace; width: ${widthMm}; margin: 0 auto; color: #000; font-size: 12px; }
     .center { text-align: center; }
     .hdr { border-bottom: 1px dashed #000; padding-bottom: 6px; margin-bottom: 6px; }
+    .logo { display: block; width: 64px; height: 64px; margin: 0 auto 4px; border-radius: 50%; object-fit: cover; }
     .title { font-size: 14px; font-weight: 700; }
     .type-box { display: inline-block; border: 2px solid #000; padding: 3px 8px; font-weight: 700; font-size: 13px; margin-top: 5px; }
     .meta { font-size: 12px; line-height: 1.5; border-bottom: 1px dashed #000; padding-bottom: 6px; margin-bottom: 6px; }
@@ -470,6 +605,7 @@ export class ThermalPrinterService {
     const isParcel = bill.orderType === 'parcel' || !bill.tableId;
     const tableNum = bill.tableId?.tableNumber || '-';
     const widthMm = paper === '58mm' ? '54mm' : '76mm';
+    const logoSrc = this.logoPrintDataUrl || (typeof document !== 'undefined' ? new URL(this.logoUrl, document.baseURI).href : this.logoUrl);
     const items = Array.isArray(bill.items) ? bill.items : [];
 
     const rowsHtml = items
@@ -493,6 +629,7 @@ export class ThermalPrinterService {
     body { font-family: 'Courier New', monospace; width: ${widthMm}; margin: 0 auto; color: #000; font-size: 12px; }
     .center { text-align: center; }
     .hdr { border-bottom: 1px dashed #000; padding-bottom: 6px; margin-bottom: 6px; }
+    .logo { display: block; width: 64px; height: 64px; margin: 0 auto 4px; border-radius: 50%; object-fit: cover; }
     .title { font-size: 14px; font-weight: 700; }
     .type-box { display: inline-block; border: 2px solid #000; padding: 2px 8px; font-weight: 700; font-size: 12px; margin-top: 4px; }
     .meta { font-size: 11px; line-height: 1.5; border-bottom: 1px dashed #000; padding-bottom: 6px; margin-bottom: 6px; }
@@ -508,6 +645,7 @@ export class ThermalPrinterService {
 </head>
 <body>
   <div class="hdr center">
+    <img class="logo" src="${this.escapeHtml(logoSrc)}" alt="Logo">
     <div class="title">${this.escapeHtml(settings.restaurantName || 'Restaurant POS')}</div>
     <div>TAX INVOICE</div>
     ${isParcel ? '<div class="type-box">PARCEL / TAKEAWAY</div>' : ''}
@@ -533,7 +671,7 @@ export class ThermalPrinterService {
 </html>`;
   }
 
-  private printHtmlInIframe(html: string): void {
+  private async printHtmlInIframe(html: string): Promise<void> {
     const iframe = document.createElement('iframe');
     iframe.style.position = 'fixed';
     iframe.style.width = '0';
@@ -546,10 +684,25 @@ export class ThermalPrinterService {
       doc.open();
       doc.write(html);
       doc.close();
+      const imgs = Array.from(doc.images || []);
+      if (imgs.length > 0) {
+        await Promise.race([
+          Promise.all(
+            imgs.map(img => img.complete
+              ? Promise.resolve()
+              : new Promise<void>(res => {
+                  img.onload = () => res();
+                  img.onerror = () => res();
+                })
+            )
+          ),
+          new Promise<void>(res => setTimeout(res, 1500)),
+        ]);
+      }
       iframe.contentWindow?.focus();
       iframe.contentWindow?.print();
     }
-    setTimeout(() => iframe.remove(), 1500);
+    setTimeout(() => iframe.remove(), 3000);
   }
 
   private bytesToBase64(bytes: Uint8Array): string {

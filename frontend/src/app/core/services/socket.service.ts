@@ -1,5 +1,6 @@
 import { Injectable, NgZone, OnDestroy } from '@angular/core';
-import { BehaviorSubject, Observable, Subject } from 'rxjs';
+import { BehaviorSubject, Observable, Subject, interval } from 'rxjs';
+import { filter } from 'rxjs/operators';
 import { io, Socket } from 'socket.io-client';
 import { environment } from '../../../environments/environment';
 import { AuthService } from './auth.service';
@@ -14,6 +15,28 @@ export class SocketService implements OnDestroy {
   private eventSubjects = new Map<string, Subject<unknown>>();
 
   connected = this.connected$.asObservable();
+
+  get isConnected(): boolean {
+    return this.connected$.value;
+  }
+
+  /**
+   * Emits fallback refresh ticks while the browser tab is visible.
+   * Uses a slower cadence (default 45s) when Socket.IO is healthy, and faster when disconnected.
+   */
+  fallbackPoll(disconnectedMs = 15000, connectedMs = 45000): Observable<number> {
+    const tickMs = Math.min(disconnectedMs, 15000);
+    let lastEmittedAt = Date.now();
+    return interval(tickMs).pipe(
+      filter(() => {
+        if (typeof document !== 'undefined' && document.hidden) return false;
+        const requiredGap = this.isConnected ? connectedMs : disconnectedMs;
+        if (Date.now() - lastEmittedAt < requiredGap - 500) return false;
+        lastEmittedAt = Date.now();
+        return true;
+      }),
+    );
+  }
 
   constructor(private authService: AuthService, private ngZone: NgZone) {}
 

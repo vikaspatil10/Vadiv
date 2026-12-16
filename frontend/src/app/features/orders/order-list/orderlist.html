@@ -1,22 +1,38 @@
 <div class="order-page">
-  <!-- Easy 1-Tap Controls for Staff -->
+  <!-- Mobile-First Action Bar: New Order + Compact Filter Toggle -->
   <div class="controls-bar">
-    <div class="filter-chips-group">
-      <button type="button" class="filter-pill" [class.active]="statusFilter === ''" (click)="setStatusFilter('')">
-        All ({{ orders.length }})
+    <div class="mobile-top-row">
+      <button mat-raised-button color="primary" class="new-order-btn" routerLink="/orders/new">
+        <mat-icon>add</mat-icon> New Order
       </button>
-      <button type="button" class="filter-pill pending-pill" [class.active]="statusFilter === 'active'" (click)="setStatusFilter('active')">
-        <span class="dot pending-dot"></span> Pending ({{ activeCount }})
-      </button>
-      <button type="button" class="filter-pill completed-pill" [class.active]="statusFilter === 'completed'" (click)="setStatusFilter('completed')">
-        <span class="dot completed-dot"></span> Completed ({{ completedCount }})
-      </button>
-      <button type="button" class="filter-pill" [class.active]="statusFilter === 'cancelled'" (click)="setStatusFilter('cancelled')">
-        Cancelled ({{ cancelledCount }})
+
+      <button type="button" class="mobile-filter-toggle"
+        [class.has-filter]="activeFilterCount > 0"
+        (click)="toggleMobileFilters()"
+        [attr.aria-expanded]="mobileFiltersOpen">
+        <mat-icon>filter_list</mat-icon>
+        <span>Filter{{ activeFilterCount ? ' (' + activeFilterCount + ')' : '' }}</span>
+        <mat-icon class="chevron">{{ mobileFiltersOpen ? 'expand_less' : 'expand_more' }}</mat-icon>
       </button>
     </div>
 
-    <div class="controls-right">
+    <!-- Compact Filters (always inline on tablet/desktop; expandable on mobile) -->
+    <div class="filters-drawer" [class.mobile-open]="mobileFiltersOpen">
+      <div class="filter-chips-group">
+        <button type="button" class="filter-pill" [class.active]="statusFilter === ''" (click)="setStatusFilter('')">
+          All ({{ orders.length }})
+        </button>
+        <button type="button" class="filter-pill pending-pill" [class.active]="statusFilter === 'active'" (click)="setStatusFilter('active')">
+          <span class="dot pending-dot"></span> Pending ({{ activeCount }})
+        </button>
+        <button type="button" class="filter-pill completed-pill" [class.active]="statusFilter === 'completed'" (click)="setStatusFilter('completed')">
+          <span class="dot completed-dot"></span> Completed ({{ completedCount }})
+        </button>
+        <button type="button" class="filter-pill" [class.active]="statusFilter === 'cancelled'" (click)="setStatusFilter('cancelled')">
+          Cancelled ({{ cancelledCount }})
+        </button>
+      </div>
+
       <div class="type-toggle-group" role="group" aria-label="Order type filter">
         <button type="button" class="type-pill" [class.active]="orderTypeFilter === ''" (click)="setOrderTypeFilter('')">
           All Types
@@ -29,8 +45,8 @@
         </button>
       </div>
 
-      <button mat-raised-button color="primary" class="new-order-btn" routerLink="/orders/new">
-        <mat-icon>add</mat-icon> New Order
+      <button *ngIf="activeFilterCount > 0" type="button" class="clear-filters-btn" (click)="clearFilters()">
+        Reset
       </button>
     </div>
   </div>

@@ -1,6 +1,6 @@
 import { Component, OnInit, OnDestroy, ChangeDetectionStrategy, ChangeDetectorRef } from '@angular/core';
 import { MatDialog } from '@angular/material/dialog';
-import { Subscription, interval, fromEvent } from 'rxjs';
+import { Subscription, fromEvent } from 'rxjs';
 import { TableService } from '../table.service';
 import { SocketService } from '../../../core/services/socket.service';
 import { TableFormComponent } from '../table-form/table-form.component';
@@ -40,7 +40,7 @@ export class TableListComponent implements OnInit, OnDestroy {
           this.cdr.markForCheck();
         }
       }),
-      interval(15000).subscribe(() => this.load(true)),
+      this.socketService.fallbackPoll(15000, 45000).subscribe(() => this.load(true)),
       fromEvent(window, 'focus').subscribe(() => this.load(true)),
     );
   }

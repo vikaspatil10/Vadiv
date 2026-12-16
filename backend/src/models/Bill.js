@@ -83,8 +83,8 @@ const billSchema = new mongoose.Schema(
 billSchema.index({ branchId: 1, invoiceNumber: 1 }, { unique: true });
 billSchema.index({ orderId: 1 }, { unique: true });
 billSchema.index({ branchId: 1, tableId: 1 });
+billSchema.index({ branchId: 1, status: 1, createdAt: -1 });
 billSchema.index({ branchId: 1, createdAt: -1 });
-billSchema.index({ branchId: 1, status: 1 });
 
 const Bill = mongoose.model('Bill', billSchema);
 module.exports = Bill;

@@ -9,9 +9,12 @@
       (closedStart)="mobileNavOpen = false" class="app-sidebar">
       <div class="sidenav-inner">
         <div class="brand-header">
-          <div class="brand-title">{{ settings.restaurantName }}</div>
-          <div class="brand-subtitle" *ngIf="activeBranchLabel">{{ activeBranchLabel }}</div>
-          <div class="brand-subtitle muted" *ngIf="!activeBranchLabel">Restaurant POS</div>
+          <img src="assets/logo.jpg" alt="Vadhiv Akkha Masoor" class="brand-logo">
+          <div class="brand-text">
+            <div class="brand-title">{{ settings.restaurantName }}</div>
+            <div class="brand-subtitle" *ngIf="activeBranchLabel">{{ activeBranchLabel }}</div>
+            <div class="brand-subtitle muted" *ngIf="!activeBranchLabel">Restaurant POS</div>
+          </div>
         </div>
         <div class="role-header">
           {{ user?.role?.replace('_', ' ') | titlecase }}
@@ -107,6 +110,7 @@
         <button *ngIf="isMobile" mat-icon-button aria-label="Open navigation" (click)="toggleMobileNav()">
           <mat-icon>menu</mat-icon>
         </button>
+        <img *ngIf="isMobile" src="assets/logo.jpg" alt="Logo" class="toolbar-logo">
         <span class="page-title">{{ pageTitle }}</span>
 
         <!-- Super Admin Branch Switcher -->

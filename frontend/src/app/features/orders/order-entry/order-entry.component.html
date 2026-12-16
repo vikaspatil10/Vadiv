@@ -107,7 +107,11 @@
           <mat-form-field class="search-field" appearance="outline" subscriptSizing="dynamic">
             <mat-label>Search item…</mat-label>
             <input matInput [(ngModel)]="searchQ" (ngModelChange)="applyFilter()">
-            <mat-icon matSuffix style="font-size:18px">search</mat-icon>
+            <button *ngIf="searchQ" mat-icon-button matSuffix type="button" aria-label="Clear search"
+                    (click)="searchQ=''; applyFilter()">
+              <mat-icon style="font-size:18px">close</mat-icon>
+            </button>
+            <mat-icon *ngIf="!searchQ" matSuffix style="font-size:18px">search</mat-icon>
           </mat-form-field>
           <div class="food-filter-group">
             <button mat-stroked-button [color]="foodF==='' ? 'primary' : ''" [class.active-food]="foodF===''" (click)="setFoodF('')">All</button>

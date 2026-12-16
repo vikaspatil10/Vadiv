@@ -91,6 +91,16 @@ body { margin: 0; font-family: Roboto, "Helvetica Neue", sans-serif; }
 }
 
 .invoice-brand { text-align: center; padding: 8px 0 16px; border-bottom: 1px solid #d6d6d6; margin-bottom: 16px; }
+.invoice-logo {
+  display: block;
+  width: 68px;
+  height: 68px;
+  margin: 0 auto 8px;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 1.5px solid rgba(106, 65, 1, 0.25);
+  background: #fefed3;
+}
 .invoice-brand h1 { margin: 0; font-size: 24px; color: #1a237e; }
 .invoice-brand p { margin: 4px 0 0; color: #666; text-transform: uppercase; font-size: 12px; }
 .invoice-footer { text-align: center; border-top: 1px solid #d6d6d6; padding: 14px 0 4px; margin-top: 20px; color: #555; font-size: 12px; }
@@ -111,6 +121,7 @@ body { margin: 0; font-family: Roboto, "Helvetica Neue", sans-serif; }
     background: #fff !important;
   }
   .no-print { display: none !important; }
+  .invoice-logo { filter: grayscale(100%) contrast(135%); border-color: #333 !important; }
   .mat-mdc-card, mat-card { box-shadow: none !important; border: 0 !important; }
   .mat-mdc-table, mat-table { width: 100% !important; }
 }

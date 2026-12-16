@@ -1,6 +1,10 @@
 <div class="login-page">
   <mat-card class="login-card">
-    <mat-card-title class="login-title">Restaurant POS</mat-card-title>
+    <div class="login-brand">
+      <img src="assets/logo.jpg" alt="Vadhiv Akkha Masoor" class="login-logo">
+      <mat-card-title class="login-title">Vadhiv Akkha Masoor</mat-card-title>
+      <p class="login-subtitle">Hotel &amp; Restaurant POS</p>
+    </div>
     <form [formGroup]="form" (ngSubmit)="onSubmit()">
       <mat-form-field appearance="outline" class="full-width">
         <mat-label>Email</mat-label>

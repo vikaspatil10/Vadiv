@@ -9,8 +9,6 @@ const findAll = async ({ branchId, status, section, skip, pageSize }) => {
 
   const [tables, total] = await Promise.all([
     Table.find(filter)
-      .populate('createdBy', 'name email')
-      .populate('updatedBy', 'name email')
       .skip(skip)
       .limit(pageSize)
       .sort({ tableNumber: 1 })
@@ -24,10 +22,7 @@ const findAll = async ({ branchId, status, section, skip, pageSize }) => {
 const findById = (id, branchId) => {
   const filter = { _id: id, isDeleted: false };
   if (branchId) filter.branchId = branchId;
-  return Table.findOne(filter)
-    .populate('createdBy', 'name email')
-    .populate('updatedBy', 'name email')
-    .lean();
+  return Table.findOne(filter).lean();
 };
 
 const findByTableNumber = (tableNumber, branchId) =>

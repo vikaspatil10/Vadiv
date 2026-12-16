@@ -34,7 +34,7 @@ const listMenuItemsQuerySchema = Joi.object({
   categoryId: Joi.string().pattern(/^[a-f\d]{24}$/i).optional(),
   foodType: Joi.string().valid('veg', 'non-veg', 'vegan').optional(),
   available: Joi.boolean().optional(),
-  search: Joi.string().trim().optional(),
+  search: Joi.string().trim().allow('').optional(),
 });
 
 module.exports = { createMenuItemSchema, updateMenuItemSchema, listMenuItemsQuerySchema };

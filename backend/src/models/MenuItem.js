@@ -42,6 +42,7 @@ const menuItemSchema = new mongoose.Schema(
 );
 
 menuItemSchema.index({ branchId: 1, categoryId: 1 });
+menuItemSchema.index({ branchId: 1, isDeleted: 1, createdAt: -1 });
 menuItemSchema.index({ branchId: 1, available: 1, isDeleted: 1 });
 menuItemSchema.index({ name: 'text', description: 'text' });
 

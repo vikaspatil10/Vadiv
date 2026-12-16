@@ -2,7 +2,7 @@ import { Component, OnInit, OnDestroy, ChangeDetectionStrategy, ChangeDetectorRe
 import { Router } from '@angular/router';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { MatDialog } from '@angular/material/dialog';
-import { Subscription, interval, fromEvent } from 'rxjs';
+import { Subscription, fromEvent } from 'rxjs';
 import { OrderService } from '../order.service';
 import { SocketService } from '../../../core/services/socket.service';
 import { ConfirmDialogComponent } from '../../../shared/components/confirm-dialog/confirm-dialog.component';
@@ -23,6 +23,7 @@ export class OrderListComponent implements OnInit, OnDestroy {
   cancellingId: string | null = null;
   statusFilter: '' | 'active' | 'completed' | 'cancelled' = '';
   orderTypeFilter: '' | 'dine_in' | 'parcel' = '';
+  mobileFiltersOpen = false;
   role = '';
   private subs: Subscription[] = [];
 
@@ -106,7 +107,7 @@ export class OrderListComponent implements OnInit, OnDestroy {
       this.socketService.onOrderSplit().subscribe(() => {
         this.load();
       }),
-      interval(10000).subscribe(() => this.load(true)),
+      this.socketService.fallbackPoll(10000, 45000).subscribe(() => this.load(true)),
       fromEvent(window, 'focus').subscribe(() => this.load(true)),
     );
   }
@@ -129,6 +130,10 @@ export class OrderListComponent implements OnInit, OnDestroy {
     });
   }
 
+  get activeFilterCount(): number {
+    return (this.statusFilter ? 1 : 0) + (this.orderTypeFilter ? 1 : 0);
+  }
+
   setStatusFilter(status: '' | 'active' | 'completed' | 'cancelled'): void {
     this.statusFilter = status;
     this.cdr.markForCheck();
@@ -136,6 +141,17 @@ export class OrderListComponent implements OnInit, OnDestroy {
 
   setOrderTypeFilter(type: '' | 'dine_in' | 'parcel'): void {
     this.orderTypeFilter = type;
+    this.cdr.markForCheck();
+  }
+
+  toggleMobileFilters(): void {
+    this.mobileFiltersOpen = !this.mobileFiltersOpen;
+    this.cdr.markForCheck();
+  }
+
+  clearFilters(): void {
+    this.statusFilter = '';
+    this.orderTypeFilter = '';
     this.cdr.markForCheck();
   }
 

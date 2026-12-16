@@ -44,9 +44,8 @@ auditLogSchema.index({ branchId: 1, createdAt: -1 });
 auditLogSchema.index({ actorId: 1 });
 auditLogSchema.index({ actionType: 1 });
 auditLogSchema.index({ resourceType: 1, resourceId: 1 });
-auditLogSchema.index({ createdAt: -1 });
-// TTL index: auto-delete audit logs after 365 days
-auditLogSchema.index({ createdAt: 1 }, { expireAfterSeconds: 31536000 });
+// TTL index: auto-delete audit logs after 7 days (604800 seconds)
+auditLogSchema.index({ createdAt: 1 }, { expireAfterSeconds: 7 * 24 * 60 * 60 });
 
 const AuditLog = mongoose.model('AuditLog', auditLogSchema);
 module.exports = AuditLog;

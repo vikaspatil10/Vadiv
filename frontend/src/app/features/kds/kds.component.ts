@@ -66,7 +66,7 @@ export class KdsComponent implements OnInit, OnDestroy {
         if (c) this.loadOrders(true);
         this.cdr.markForCheck();
       }),
-      interval(10000).subscribe(() => this.loadOrders(true)),
+      this.socketService.fallbackPoll(10000, 45000).subscribe(() => this.loadOrders(true)),
       fromEvent(window, 'focus').subscribe(() => this.loadOrders(true)),
     );
   }

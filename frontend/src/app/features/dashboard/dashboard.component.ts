@@ -1,6 +1,6 @@
 import { Component, OnInit, OnDestroy, ChangeDetectionStrategy, ChangeDetectorRef } from '@angular/core';
 import { Router } from '@angular/router';
-import { timer, Subscription, switchMap, interval, fromEvent, filter, distinctUntilChanged } from 'rxjs';
+import { timer, Subscription, switchMap, fromEvent, filter, distinctUntilChanged } from 'rxjs';
 import { DashboardService } from './dashboard.service';
 import { OrderService } from '../orders/order.service';
 import { SocketService } from '../../core/services/socket.service';
@@ -53,7 +53,7 @@ export class DashboardComponent implements OnInit, OnDestroy {
         }
       }),
       timer(60000, 60000).pipe(
-        filter(() => !!this.authService.getActiveBranchId()),
+        filter(() => !document.hidden && !!this.authService.getActiveBranchId()),
         switchMap(() => this.dashService.getSummary(true)),
       ).subscribe({
         next: res => {
@@ -114,7 +114,7 @@ export class DashboardComponent implements OnInit, OnDestroy {
         this.loadLiveOrders();
         this.refreshSummary();
       }),
-      interval(10000).pipe(filter(() => !!this.authService.getActiveBranchId())).subscribe(() => this.loadLiveOrders(true)),
+      this.socketService.fallbackPoll(10000, 45000).pipe(filter(() => !!this.authService.getActiveBranchId())).subscribe(() => this.loadLiveOrders(true)),
       fromEvent(window, 'focus').pipe(filter(() => !!this.authService.getActiveBranchId())).subscribe(() => {
         this.loadLiveOrders(true);
         this.refreshSummary(true);

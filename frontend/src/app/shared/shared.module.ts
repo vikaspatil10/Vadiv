@@ -21,13 +21,11 @@ import { MatTooltipModule } from '@angular/material/tooltip';
 import { MatMenuModule } from '@angular/material/menu';
 import { MatSidenavModule } from '@angular/material/sidenav';
 import { MatListModule } from '@angular/material/list';
-import { MatTabsModule } from '@angular/material/tabs';
 import { MatCheckboxModule } from '@angular/material/checkbox';
 import { MatDatepickerModule } from '@angular/material/datepicker';
 import { MatNativeDateModule } from '@angular/material/core';
 import { MatSlideToggleModule } from '@angular/material/slide-toggle';
 import { DragDropModule } from '@angular/cdk/drag-drop';
-import { ScrollingModule } from '@angular/cdk/scrolling';
 
 import { ConfirmDialogComponent } from './components/confirm-dialog/confirm-dialog.component';
 import { LoadingSpinnerComponent } from './components/loading-spinner/loading-spinner.component';
@@ -38,9 +36,9 @@ const MATERIAL_MODULES = [
   MatIconModule, MatInputModule, MatPaginatorModule, MatProgressBarModule, MatProgressSpinnerModule,
   MatSelectModule, MatSnackBarModule, MatTableModule, MatToolbarModule,
   MatChipsModule, MatBadgeModule, MatTooltipModule, MatMenuModule,
-  MatSidenavModule, MatListModule, MatTabsModule, MatCheckboxModule,
+  MatSidenavModule, MatListModule, MatCheckboxModule,
   MatDatepickerModule, MatNativeDateModule, MatSlideToggleModule,
-  DragDropModule, ScrollingModule,
+  DragDropModule,
 ];
 
 @NgModule({

@@ -48,7 +48,7 @@ const orderSchema = new mongoose.Schema(
 );
 
 orderSchema.index({ branchId: 1, tableId: 1 });
-orderSchema.index({ branchId: 1, status: 1 });
+orderSchema.index({ branchId: 1, status: 1, createdAt: -1 });
 orderSchema.index({ branchId: 1, createdAt: -1 });
 orderSchema.index({ branchId: 1, waiterId: 1 });
 orderSchema.index({ branchId: 1, orderNumber: 1 }, { unique: true });

@@ -1,4 +1,5 @@
 'use strict';
+const mongoose = require('mongoose');
 const orderRepo = require('../repositories/order.repository');
 const orderItemRepo = require('../repositories/orderItem.repository');
 const menuItemRepo = require('../repositories/menuItem.repository');
@@ -14,6 +15,45 @@ const getTableId = (table) => (table ? (table._id || table).toString() : null);
 
 const populateAndReturn = (id, branchId) => orderRepo.findById(id, branchId);
 
+/**
+ * Fetch and validate requested menu items in one batched query.
+ */
+const resolveMenuItemsMap = async (items, branchId) => {
+  const uniqueIds = [...new Set(items.map((i) => String(i.menuItemId)))];
+  const docs = await menuItemRepo.findByIds(uniqueIds, branchId);
+  const map = new Map(docs.map((doc) => [doc._id.toString(), doc]));
+
+  const invalid = items.some((i) => {
+    const found = map.get(String(i.menuItemId));
+    return !found || !found.available;
+  });
+  if (invalid) {
+    throw new ValidationError('Some menu items are unavailable or do not exist in this branch', [
+      { field: 'items', message: 'One or more items are unavailable', code: 'ITEM_UNAVAILABLE' },
+    ]);
+  }
+  return map;
+};
+
+const buildOrderItemsDocs = (items, menuMap, branchId, orderId) =>
+  items.map((item) => {
+    const menuItem = menuMap.get(String(item.menuItemId));
+    return {
+      _id: new mongoose.Types.ObjectId(),
+      branchId,
+      orderId,
+      menuItemId: item.menuItemId,
+      menuItemSnapshot: {
+        name: menuItem.name,
+        price: menuItem.price,
+        gstRate: menuItem.gstRate,
+        foodType: menuItem.foodType,
+      },
+      quantity: item.quantity,
+      specialInstructions: item.specialInstructions || undefined,
+    };
+  });
+
 const createOrder = async ({ orderType = 'dine_in', tableId, items, idempotencyKey }, waiterId, branchId, branchCode = '') => {
   if (idempotencyKey) {
     const existing = await orderRepo.findByIdempotencyKey(idempotencyKey, branchId);
@@ -27,62 +67,54 @@ const createOrder = async ({ orderType = 'dine_in', tableId, items, idempotencyK
         { field: 'tableId', message: 'Table ID is required for dine-in orders', code: 'TABLE_REQUIRED' },
       ]);
     }
-    const table = await tableRepo.findById(tableId, branchId);
+    const [table, activeOrders] = await Promise.all([
+      tableRepo.findById(tableId, branchId),
+      orderRepo.findActiveByTableId(tableId, branchId),
+    ]);
     if (!table) throw new NotFoundError('Table');
     resolvedTableId = tableId;
 
-    const activeOrders = await orderRepo.findActiveByTableId(tableId, branchId);
     const activeOrder = Array.isArray(activeOrders) ? activeOrders[0] : activeOrders;
     if (activeOrder) {
       return addItemsToOrder(activeOrder._id, { items }, waiterId, branchId);
     }
   }
 
-  const menuItems = await Promise.all(items.map((i) => menuItemRepo.findById(i.menuItemId, branchId)));
-  const invalid = items.filter((_, idx) => !menuItems[idx] || !menuItems[idx].available || menuItems[idx].isDeleted);
-  if (invalid.length > 0) {
-    throw new ValidationError('Some menu items are unavailable or do not exist in this branch', [
-      { field: 'items', message: 'One or more items are unavailable', code: 'ITEM_UNAVAILABLE' },
-    ]);
-  }
+  const [menuMap, orderNumber] = await Promise.all([
+    resolveMenuItemsMap(items, branchId),
+    generateOrderNumber(branchId, branchCode),
+  ]);
 
-  const orderNumber = await generateOrderNumber(branchId, branchCode);
+  const orderId = new mongoose.Types.ObjectId();
+  const orderItemDocs = buildOrderItemsDocs(items, menuMap, branchId, orderId);
 
-  const order = await orderRepo.create({
-    branchId,
-    orderNumber,
-    orderType,
-    tableId: resolvedTableId,
-    waiterId,
-    status: 'pending',
-    idempotencyKey: idempotencyKey || undefined,
-    createdBy: waiterId,
-  });
-
-  const orderItems = await orderItemRepo.createMany(
-    items.map((item, idx) => ({
+  const tasks = [
+    orderRepo.create({
+      _id: orderId,
       branchId,
-      orderId: order._id,
-      menuItemId: item.menuItemId,
-      menuItemSnapshot: {
-        name: menuItems[idx].name,
-        price: menuItems[idx].price,
-        gstRate: menuItems[idx].gstRate,
-        foodType: menuItems[idx].foodType,
-      },
-      quantity: item.quantity,
-      specialInstructions: item.specialInstructions || undefined,
-    }))
-  );
-
-  await orderRepo.updateById(order._id, { $set: { items: orderItems.map((i) => i._id) } }, branchId);
+      orderNumber,
+      orderType,
+      tableId: resolvedTableId,
+      waiterId,
+      status: 'pending',
+      items: orderItemDocs.map((d) => d._id),
+      idempotencyKey: idempotencyKey || undefined,
+      createdBy: waiterId,
+    }),
+    orderItemRepo.createMany(orderItemDocs),
+  ];
 
   if (resolvedTableId) {
-    await tableRepo.updateStatus(resolvedTableId, 'occupied', branchId);
+    tasks.push(tableRepo.updateStatus(resolvedTableId, 'occupied', branchId));
+  }
+
+  await Promise.all(tasks);
+
+  if (resolvedTableId) {
     emitToBranch(branchId, 'table:status_changed', { tableId: resolvedTableId, status: 'occupied' });
   }
 
-  const populated = await populateAndReturn(order._id, branchId);
+  const populated = await populateAndReturn(orderId, branchId);
   invalidateSummaryCache(branchId);
   emitToBranch(branchId, 'order:new', { order: populated });
 
@@ -98,29 +130,9 @@ const addItemsToOrder = async (orderId, { items }, userId, branchId) => {
     throw new ConflictError(`Cannot add items to an order with status '${order.status}'`);
   }
 
-  const menuItems = await Promise.all(items.map((i) => menuItemRepo.findById(i.menuItemId, branchId)));
-  const invalid = items.filter((_, idx) => !menuItems[idx] || !menuItems[idx].available);
-  if (invalid.length > 0) {
-    throw new ValidationError('Some menu items are unavailable in this branch', [
-      { field: 'items', message: 'One or more items are unavailable', code: 'ITEM_UNAVAILABLE' },
-    ]);
-  }
-
-  const newItems = await orderItemRepo.createMany(
-    items.map((item, idx) => ({
-      branchId,
-      orderId: order._id,
-      menuItemId: item.menuItemId,
-      menuItemSnapshot: {
-        name: menuItems[idx].name,
-        price: menuItems[idx].price,
-        gstRate: menuItems[idx].gstRate,
-        foodType: menuItems[idx].foodType,
-      },
-      quantity: item.quantity,
-      specialInstructions: item.specialInstructions || undefined,
-    }))
-  );
+  const menuMap = await resolveMenuItemsMap(items, branchId);
+  const orderItemDocs = buildOrderItemsDocs(items, menuMap, branchId, order._id);
+  const newItems = await orderItemRepo.createMany(orderItemDocs);
 
   const runningStatus = order.status === 'served' ? 'pending' : order.status;
   await orderRepo.updateById(
@@ -141,6 +153,7 @@ const addItemsToOrder = async (orderId, { items }, userId, branchId) => {
   }
 
   const populated = await populateAndReturn(orderId, branchId);
+  invalidateSummaryCache(branchId);
   emitToBranch(branchId, 'order:updated', { orderId, changes: populated });
   return populated;
 };

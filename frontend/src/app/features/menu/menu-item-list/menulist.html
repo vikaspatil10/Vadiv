@@ -16,7 +16,11 @@
           <mat-form-field appearance="outline" style="flex:1 1 180px;max-width:240px;min-width:140px">
             <mat-label>Search</mat-label>
             <input matInput [formControl]="searchCtrl">
-            <mat-icon matSuffix>search</mat-icon>
+            <button *ngIf="searchCtrl.value" mat-icon-button matSuffix type="button" aria-label="Clear search"
+                    (click)="searchCtrl.setValue('')">
+              <mat-icon>close</mat-icon>
+            </button>
+            <mat-icon *ngIf="!searchCtrl.value" matSuffix>search</mat-icon>
           </mat-form-field>
           <mat-form-field appearance="outline" style="flex:0 1 140px;min-width:120px">
             <mat-label>Food Type</mat-label>
@@ -75,5 +79,8 @@
             <mat-row *matRowDef="let row; columns: cols"></mat-row>
           </mat-table>
         </div>
+        <p *ngIf="items.length === 0" style="padding:16px;margin:0;color:#666;text-align:center">
+          No menu items found.
+        </p>
       </mat-card>
     </div>
