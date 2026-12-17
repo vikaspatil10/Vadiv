@@ -4,8 +4,7 @@ const Order = require('../models/Order');
 const populateOrder = (query) =>
   query
     .populate('tableId', 'tableNumber section capacity status')
-    .populate('waiterId', 'name email')
-    .populate('items');
+    .populate('waiterId', 'name email');
 
 const findById = (id, branchId) => {
   const filter = branchId ? { _id: id, branchId } : { _id: id };
@@ -20,6 +19,13 @@ const create = (data) => Order.create(data);
 const updateById = (id, update, branchId) => {
   const filter = branchId ? { _id: id, branchId } : { _id: id };
   return Order.findOneAndUpdate(filter, update, { new: true, runValidators: true });
+};
+
+const updateEmbeddedItem = (orderId, itemId, setFields, branchId) => {
+  const filter = branchId
+    ? { _id: orderId, branchId, 'items._id': itemId }
+    : { _id: orderId, 'items._id': itemId };
+  return Order.findOneAndUpdate(filter, { $set: setFields }, { new: true, runValidators: true });
 };
 
 const findAll = async ({ branchId, orderType, tableId, status, waiterId, from, to, skip, pageSize }) => {
@@ -64,6 +70,7 @@ module.exports = {
   findByIdempotencyKey,
   create,
   updateById,
+  updateEmbeddedItem,
   findAll,
   findActiveByTableId,
   findActiveOrders,

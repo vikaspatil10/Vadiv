@@ -20,7 +20,7 @@ const settingSchema = new mongoose.Schema(
     description: { type: String, trim: true },
     updatedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
   },
-  { timestamps: true, createdAt: false }
+  { timestamps: true, createdAt: false, versionKey: false }
 );
 
 settingSchema.index({ branchId: 1, key: 1 }, { unique: true });

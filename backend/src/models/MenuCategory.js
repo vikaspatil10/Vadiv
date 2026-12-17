@@ -17,7 +17,7 @@ const menuCategorySchema = new mongoose.Schema(
     createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
     updatedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
   },
-  { timestamps: true }
+  { timestamps: true, versionKey: false }
 );
 
 menuCategorySchema.index({ branchId: 1, isActive: 1, isDeleted: 1, displayOrder: 1 });

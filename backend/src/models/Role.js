@@ -13,7 +13,7 @@ const roleSchema = new mongoose.Schema(
     },
     permissions: [{ type: String, trim: true }],
   },
-  { timestamps: true }
+  { timestamps: true, versionKey: false }
 );
 
 roleSchema.index({ name: 1 }, { unique: true });

@@ -25,7 +25,7 @@ const branchSchema = new mongoose.Schema(
     createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
     updatedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
   },
-  { timestamps: true }
+  { timestamps: true, versionKey: false }
 );
 
 branchSchema.index({ code: 1 }, { unique: true });

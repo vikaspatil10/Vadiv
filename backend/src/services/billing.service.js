@@ -22,6 +22,129 @@ const computeDiscountAmount = (grossTotal, discountType, discountValue, maxDisco
   return 0;
 };
 
+const getMaxDiscountPct = async (branchId) => {
+  const maxDiscountSetting = await Setting.findOne({ branchId, key: 'maxDiscountPercentage' }).lean();
+  return maxDiscountSetting?.value ?? 50;
+};
+
+/**
+ * Compute bill line items, subtotal, GST breakdown, discount, and grand total from active order items.
+ */
+const buildBillFinancials = (activeItems, discountType = 'none', discountValue = 0, maxDiscountPct = 50) => {
+  const items = activeItems.map((item) => {
+    const snap = item.menuItemSnapshot || {};
+    const unitPrice = Number(snap.price) || 0;
+    const gstRate = Number(snap.gstRate) || 0;
+    const quantity = Number(item.quantity) || 0;
+    const lineTotal = unitPrice * quantity;
+    const gstAmount = lineTotal * gstRate;
+    return {
+      menuItemId: item.menuItemId,
+      name: snap.name || 'Item',
+      quantity,
+      unitPrice,
+      gstRate,
+      lineTotal,
+      gstAmount,
+    };
+  });
+
+  const subtotal = items.reduce((s, i) => s + i.lineTotal, 0);
+  const totalGst = items.reduce((s, i) => s + i.gstAmount, 0);
+
+  const gstMap = {};
+  items.forEach((i) => {
+    const key = String(i.gstRate);
+    if (!gstMap[key]) gstMap[key] = { rate: i.gstRate, taxableAmount: 0, gstAmount: 0 };
+    gstMap[key].taxableAmount += i.lineTotal;
+    gstMap[key].gstAmount += i.gstAmount;
+  });
+  const gstBreakdown = Object.values(gstMap);
+
+  const grossTotal = subtotal + totalGst;
+  const cleanValue = discountType === 'none' ? 0 : Math.max(0, Number(discountValue) || 0);
+  const discountAmount = computeDiscountAmount(grossTotal, discountType, cleanValue, maxDiscountPct);
+  const grandTotal = Math.max(0, grossTotal - discountAmount);
+
+  return {
+    items,
+    subtotal,
+    gstBreakdown,
+    totalGst,
+    discountValue: cleanValue,
+    discountAmount,
+    grandTotal,
+  };
+};
+
+const serializeBillItemsSignature = (items = []) =>
+  JSON.stringify(
+    items.map((i) => ({
+      id: i.menuItemId?._id?.toString?.() || i.menuItemId?.toString?.() || String(i.menuItemId || ''),
+      name: i.name,
+      qty: Number(i.quantity) || 0,
+      price: Number(i.unitPrice) || 0,
+      gst: Number(i.gstRate) || 0,
+    }))
+  );
+
+/**
+ * Keep an existing unpaid bill synchronized when items on its parent order change.
+ */
+const syncUnpaidBill = async (bill, order = null, updatedBy = null, branchId = null) => {
+  if (!bill || bill.status !== 'unpaid') return bill;
+
+  const effectiveBranchId =
+    branchId || bill.branchId?._id?.toString?.() || bill.branchId?.toString?.() || bill.branchId;
+  const resolvedOrderId = bill.orderId?._id?.toString?.() || bill.orderId?.toString?.() || bill.orderId;
+  if (!resolvedOrderId) return bill;
+
+  const sourceOrder = order || (await orderRepo.findById(resolvedOrderId, effectiveBranchId));
+  if (!sourceOrder) return bill;
+
+  const activeItems = (Array.isArray(sourceOrder.items) ? sourceOrder.items : []).filter(
+    (i) => i && i.status !== 'cancelled'
+  );
+  if (activeItems.length === 0) return bill;
+
+  const maxDiscountPct = await getMaxDiscountPct(effectiveBranchId);
+  const financials = buildBillFinancials(
+    activeItems,
+    bill.discountType || 'none',
+    bill.discountValue || 0,
+    maxDiscountPct
+  );
+
+  const isSynced =
+    serializeBillItemsSignature(bill.items) === serializeBillItemsSignature(financials.items) &&
+    Number(bill.subtotal) === financials.subtotal &&
+    Number(bill.totalGst) === financials.totalGst &&
+    Number(bill.discountAmount) === financials.discountAmount &&
+    Number(bill.grandTotal) === financials.grandTotal;
+
+  if (isSynced) return bill;
+
+  const updateSet = {
+    items: financials.items,
+    subtotal: financials.subtotal,
+    gstBreakdown: financials.gstBreakdown,
+    totalGst: financials.totalGst,
+    discountValue: financials.discountValue,
+    discountAmount: financials.discountAmount,
+    grandTotal: financials.grandTotal,
+  };
+  if (updatedBy) updateSet.updatedBy = updatedBy;
+
+  await billRepo.updateById(bill._id, { $set: updateSet }, effectiveBranchId);
+  return billRepo.findById(bill._id, effectiveBranchId);
+};
+
+const syncUnpaidBillForOrderId = async (orderId, updatedBy, branchId, order = null) => {
+  const existing = await billRepo.findByOrderId(orderId, branchId);
+  if (!existing || existing.status !== 'unpaid') return null;
+  return syncUnpaidBill(existing, order, updatedBy, branchId);
+};
+
 const generateBill = async ({ orderId, discountType = 'none', discountValue = 0 }, createdBy, branchId, branchCode = '') => {
   const order = await orderRepo.findById(orderId, branchId);
   if (!order) throw new NotFoundError('Order');
@@ -36,44 +159,14 @@ const generateBill = async ({ orderId, discountType = 'none', discountValue = 0 
     throw new ConflictError('A bill already exists for this order');
   }
 
-  const maxDiscountSetting = await Setting.findOne({ branchId, key: 'maxDiscountPercentage' }).lean();
-  const maxDiscountPct = maxDiscountSetting?.value ?? 50;
+  const maxDiscountPct = await getMaxDiscountPct(branchId);
 
   const activeItems = (Array.isArray(order.items) ? order.items : []).filter((i) => i && i.status !== 'cancelled');
   if (activeItems.length === 0) {
     throw new ValidationError('Order has no active items to bill', []);
   }
 
-  const billItems = activeItems.map((item) => {
-    const snap = item.menuItemSnapshot;
-    const lineTotal = snap.price * item.quantity;
-    const gstAmount = lineTotal * snap.gstRate;
-    return {
-      menuItemId: item.menuItemId,
-      name: snap.name,
-      quantity: item.quantity,
-      unitPrice: snap.price,
-      gstRate: snap.gstRate,
-      lineTotal,
-      gstAmount,
-    };
-  });
-
-  const subtotal = billItems.reduce((s, i) => s + i.lineTotal, 0);
-  const totalGst = billItems.reduce((s, i) => s + i.gstAmount, 0);
-
-  const gstMap = {};
-  billItems.forEach((i) => {
-    const key = String(i.gstRate);
-    if (!gstMap[key]) gstMap[key] = { rate: i.gstRate, taxableAmount: 0, gstAmount: 0 };
-    gstMap[key].taxableAmount += i.lineTotal;
-    gstMap[key].gstAmount += i.gstAmount;
-  });
-  const gstBreakdown = Object.values(gstMap);
-
-  const grossTotal = subtotal + totalGst;
-  const discountAmount = computeDiscountAmount(grossTotal, discountType, discountValue, maxDiscountPct);
-  const grandTotal = Math.max(0, grossTotal - discountAmount);
+  const financials = buildBillFinancials(activeItems, discountType, discountValue, maxDiscountPct);
   const invoiceNumber = await generateInvoiceNumber(branchId, branchCode);
 
   const billPayload = {
@@ -82,14 +175,14 @@ const generateBill = async ({ orderId, discountType = 'none', discountValue = 0 
     orderId,
     orderType: order.orderType || 'dine_in',
     tableId: order.tableId || null,
-    items: billItems,
-    subtotal,
-    gstBreakdown,
-    totalGst,
+    items: financials.items,
+    subtotal: financials.subtotal,
+    gstBreakdown: financials.gstBreakdown,
+    totalGst: financials.totalGst,
     discountType,
-    discountValue,
-    discountAmount,
-    grandTotal,
+    discountValue: financials.discountValue,
+    discountAmount: financials.discountAmount,
+    grandTotal: financials.grandTotal,
     status: 'unpaid',
     cancellationReason: undefined,
     createdBy,
@@ -107,15 +200,15 @@ const generateBill = async ({ orderId, discountType = 'none', discountValue = 0 
 };
 
 const updateDiscount = async (billId, { discountType = 'none', discountValue = 0 }, updatedBy, branchId) => {
-  const bill = await billRepo.findById(billId, branchId);
-  if (!bill) throw new NotFoundError('Bill');
+  const existingBill = await billRepo.findById(billId, branchId);
+  if (!existingBill) throw new NotFoundError('Bill');
 
-  if (bill.status !== 'unpaid') {
-    throw new ConflictError(`Cannot update discount for a bill with status '${bill.status}'`);
+  if (existingBill.status !== 'unpaid') {
+    throw new ConflictError(`Cannot update discount for a bill with status '${existingBill.status}'`);
   }
 
-  const maxDiscountSetting = await Setting.findOne({ branchId, key: 'maxDiscountPercentage' }).lean();
-  const maxDiscountPct = maxDiscountSetting?.value ?? 50;
+  const bill = await syncUnpaidBill(existingBill, null, updatedBy, branchId);
+  const maxDiscountPct = await getMaxDiscountPct(branchId);
 
   const grossTotal = (Number(bill.subtotal) || 0) + (Number(bill.totalGst) || 0);
   const cleanValue = discountType === 'none' ? 0 : Math.max(0, Number(discountValue) || 0);
@@ -140,12 +233,14 @@ const updateDiscount = async (billId, { discountType = 'none', discountValue = 0
 };
 
 const recordPayment = async (billId, { transactions }, recordedBy, branchId) => {
-  const bill = await billRepo.findById(billId, branchId);
-  if (!bill) throw new NotFoundError('Bill');
+  const existingBill = await billRepo.findById(billId, branchId);
+  if (!existingBill) throw new NotFoundError('Bill');
 
-  if (bill.status !== 'unpaid') {
-    throw new ConflictError(`Cannot record payment for a bill with status '${bill.status}'`);
+  if (existingBill.status !== 'unpaid') {
+    throw new ConflictError(`Cannot record payment for a bill with status '${existingBill.status}'`);
   }
+
+  const bill = await syncUnpaidBill(existingBill, null, recordedBy, branchId);
 
   const txDocs = await Promise.all(
     transactions.map((tx) =>
@@ -154,7 +249,7 @@ const recordPayment = async (billId, { transactions }, recordedBy, branchId) => 
         billId: bill._id,
         method: tx.method,
         amount: tx.amount,
-        reference: tx.reference,
+        ...(tx.reference ? { reference: tx.reference } : {}),
         recordedBy,
       })
     )
@@ -171,7 +266,10 @@ const recordPayment = async (billId, { transactions }, recordedBy, branchId) => 
     const orderId = bill.orderId?._id?.toString?.() || bill.orderId?.toString?.() || bill.orderId;
     await orderRepo.updateById(
       orderId,
-      { $set: { status: 'completed', completedAt: new Date(), updatedBy: recordedBy } },
+      {
+        $set: { status: 'completed', completedAt: new Date(), updatedBy: recordedBy },
+        $unset: { idempotencyKey: '' },
+      },
       branchId
     );
 
@@ -243,18 +341,17 @@ const refundBill = async (billId, { refundAmount, refundReason }, userId, branch
 const getBillById = async (id, branchId) => {
   const bill = await billRepo.findById(id, branchId);
   if (!bill) throw new NotFoundError('Bill');
-  return bill;
+  return syncUnpaidBill(bill, null, null, branchId);
 };
 
 const getBillByOrderId = async (orderId, branchId) => {
   const bill = await billRepo.findByOrderId(orderId, branchId);
   if (!bill) throw new NotFoundError('Bill');
-  return bill;
+  return syncUnpaidBill(bill, null, null, branchId);
 };
 
 const getReceiptPayload = async (billId, branchId) => {
-  const bill = await billRepo.findById(billId, branchId);
-  if (!bill) throw new NotFoundError('Bill');
+  const bill = await getBillById(billId, branchId);
 
   const [branch, restaurantSetting, footerSetting, currencySetting] = await Promise.all([
     branchRepo.findById(branchId),
@@ -291,6 +388,9 @@ const getReceiptPayload = async (billId, branchId) => {
 };
 
 module.exports = {
+  buildBillFinancials,
+  syncUnpaidBill,
+  syncUnpaidBillForOrderId,
   generateBill,
   updateDiscount,
   recordPayment,

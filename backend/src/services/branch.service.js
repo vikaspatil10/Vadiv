@@ -141,7 +141,16 @@ const updateBranch = async (id, updates, updatedBy) => {
     updates.code = normalizedCode;
   }
 
-  await branchRepo.updateById(id, { $set: { ...updates, updatedBy } });
+  const cleanSet = { ...updates, updatedBy };
+  const unset = {};
+  for (const field of ['address', 'phone', 'gstNumber']) {
+    if (cleanSet[field] === '') {
+      delete cleanSet[field];
+      unset[field] = '';
+    }
+  }
+  const updateOp = Object.keys(unset).length ? { $set: cleanSet, $unset: unset } : { $set: cleanSet };
+  await branchRepo.updateById(id, updateOp);
   authenticate.invalidateAuthBranch(id);
 
   auditLog.log({

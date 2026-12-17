@@ -30,10 +30,9 @@ const transactionSchema = new mongoose.Schema(
       required: [true, 'Recorded by is required'],
     },
   },
-  { timestamps: true, updatedAt: false }
+  { timestamps: true, updatedAt: false, versionKey: false }
 );
 
-transactionSchema.index({ branchId: 1, billId: 1 });
 transactionSchema.index({ branchId: 1, createdAt: -1 });
 transactionSchema.index({ billId: 1 });
 

@@ -52,12 +52,16 @@ const updateById = (id, update) =>
  * @param {{ token: string, expiresAt: Date }} tokenEntry
  * @returns {Promise<import('../models/User').default|null>}
  */
-const addRefreshToken = (id, tokenEntry) =>
-  User.findByIdAndUpdate(
+const MAX_SESSIONS_PER_USER = 5;
+
+const addRefreshToken = async (id, tokenEntry) => {
+  await User.updateOne({ _id: id }, { $pull: { refreshTokens: { expiresAt: { $lte: new Date() } } } });
+  return User.findByIdAndUpdate(
     id,
-    { $push: { refreshTokens: tokenEntry } },
+    { $push: { refreshTokens: { $each: [tokenEntry], $slice: -MAX_SESSIONS_PER_USER } } },
     { new: true }
   );
+};
 
 /**
  * Remove a specific hashed refresh token from the user's refreshTokens array.

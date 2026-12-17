@@ -64,9 +64,8 @@ const getSummary = async (branchId) => {
     Order.aggregate([
       { $match: { branchId: branchOid, createdAt: { $gte: start, $lte: end }, status: { $ne: 'cancelled' } } },
       { $unwind: '$items' },
-      { $lookup: { from: 'orderitems', localField: 'items', foreignField: '_id', as: 'item' } },
-      { $unwind: '$item' },
-      { $group: { _id: '$item.menuItemId', name: { $first: '$item.menuItemSnapshot.name' }, totalQty: { $sum: '$item.quantity' } } },
+      { $match: { 'items.status': { $ne: 'cancelled' } } },
+      { $group: { _id: '$items.menuItemId', name: { $first: '$items.menuItemSnapshot.name' }, totalQty: { $sum: '$items.quantity' } } },
       { $sort: { totalQty: -1 } },
       { $limit: 5 },
     ]),
@@ -116,7 +115,7 @@ const getWaiterPerformance = async (branchId) => {
   const { start, end } = todayRange();
 
   return Order.aggregate([
-    { $match: { branchId: branchOid, status: 'completed', servedAt: { $gte: start, $lte: end } } },
+    { $match: { branchId: branchOid, status: 'completed', completedAt: { $gte: start, $lte: end } } },
     {
       $lookup: {
         from: 'bills',
@@ -134,7 +133,7 @@ const getWaiterPerformance = async (branchId) => {
         totalTimeMs: {
           $sum: {
             $subtract: [
-              { $ifNull: ['$servedAt', new Date()] },
+              { $ifNull: ['$completedAt', new Date()] },
               '$createdAt',
             ],
           },

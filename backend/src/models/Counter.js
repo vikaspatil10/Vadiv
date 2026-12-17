@@ -10,7 +10,7 @@ const counterSchema = new mongoose.Schema(
     _id: { type: String, required: true },  // e.g. "order-20240101" or "invoice-20240101"
     seq: { type: Number, default: 0 },
   },
-  { timestamps: false }
+  { timestamps: false, versionKey: false }
 );
 
 const Counter = mongoose.model('Counter', counterSchema);

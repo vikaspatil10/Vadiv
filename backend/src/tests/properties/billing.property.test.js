@@ -3,6 +3,10 @@
 // Feature: restaurant-order-management, Property 7: Split Payment Totals Must Equal Grand Total
 
 const fc = require('fast-check');
+const billingService = require('../../services/billing.service');
+const billRepo = require('../../repositories/bill.repository');
+const orderRepo = require('../../repositories/order.repository');
+const Setting = require('../../models/Setting');
 
 // Configure fast-check globally
 fc.configureGlobal({ numRuns: 100, verbose: true });
@@ -106,5 +110,179 @@ describe('Property 7: Split Payment Totals Must Equal Grand Total', () => {
         }
       )
     );
+  });
+});
+
+// ─── Bill Sync After Adding More Items ───────────────────────────────────────
+
+describe('Unpaid Bill Sync With Updated Order Items', () => {
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  test('buildBillFinancials computes matching line totals, GST breakdown, and grand total', () => {
+    fc.assert(
+      fc.property(
+        fc.array(
+          fc.record({
+            menuItemId: fc.constant('507f1f77bcf86cd799439011'),
+            quantity: fc.integer({ min: 1, max: 20 }),
+            menuItemSnapshot: fc.record({
+              name: fc.constantFrom('Mataka Dahi', 'Lasoon Fry Combo', 'Water Bottle'),
+              price: fc.nat({ max: 10000 }),
+              gstRate: fc.constantFrom(0, 0.05, 0.12, 0.18),
+            }),
+          }),
+          { minLength: 1, maxLength: 15 }
+        ),
+        fc.constantFrom('none', 'percentage', 'fixed'),
+        fc.float({ min: 0, max: 50, noNaN: true }),
+        (activeItems, discountType, discountValue) => {
+          const result = billingService.buildBillFinancials(activeItems, discountType, discountValue, 50);
+          const expectedGrand = computeGrandTotal(
+            activeItems.map((item) => ({
+              price: item.menuItemSnapshot.price,
+              qty: item.quantity,
+              gstRate: item.menuItemSnapshot.gstRate,
+            })),
+            discountType,
+            discountValue,
+            50
+          );
+
+          expect(result.items).toHaveLength(activeItems.length);
+          expect(Math.abs(result.grandTotal - expectedGrand)).toBeLessThan(0.001);
+        }
+      )
+    );
+  });
+
+  test('getBillByOrderId resyncs a stale unpaid bill when more items are added to the order', async () => {
+    const branchId = '507f1f77bcf86cd799439001';
+    const orderId = '507f1f77bcf86cd799439002';
+    const billId = '507f1f77bcf86cd799439003';
+
+    const staleBill = {
+      _id: billId,
+      branchId,
+      orderId: { _id: orderId, orderNumber: 'ORD-BR1-001' },
+      status: 'unpaid',
+      discountType: 'percentage',
+      discountValue: 10,
+      discountAmount: 4,
+      subtotal: 40,
+      totalGst: 0,
+      gstBreakdown: [{ rate: 0, taxableAmount: 40, gstAmount: 0 }],
+      grandTotal: 36,
+      items: [
+        {
+          menuItemId: '507f1f77bcf86cd799439011',
+          name: 'Mataka Dahi',
+          quantity: 1,
+          unitPrice: 40,
+          gstRate: 0,
+          lineTotal: 40,
+          gstAmount: 0,
+        },
+      ],
+    };
+
+    const updatedOrder = {
+      _id: orderId,
+      branchId,
+      items: [
+        {
+          status: 'pending',
+          menuItemId: '507f1f77bcf86cd799439011',
+          quantity: 1,
+          menuItemSnapshot: { name: 'Mataka Dahi', price: 40, gstRate: 0 },
+        },
+        {
+          status: 'pending',
+          menuItemId: '507f1f77bcf86cd799439012',
+          quantity: 1,
+          menuItemSnapshot: { name: 'Lasoon Fry Combo', price: 160, gstRate: 0 },
+        },
+        {
+          status: 'cancelled',
+          menuItemId: '507f1f77bcf86cd799439013',
+          quantity: 2,
+          menuItemSnapshot: { name: 'Cancelled Soup', price: 90, gstRate: 0 },
+        },
+      ],
+    };
+
+    let persistedBill = staleBill;
+    jest.spyOn(billRepo, 'findByOrderId').mockResolvedValue(staleBill);
+    jest.spyOn(orderRepo, 'findById').mockResolvedValue(updatedOrder);
+    jest.spyOn(Setting, 'findOne').mockReturnValue({ lean: jest.fn().mockResolvedValue({ value: 50 }) });
+    const updateSpy = jest.spyOn(billRepo, 'updateById').mockImplementation(async (_id, update) => {
+      persistedBill = { ...staleBill, ...update.$set };
+      return persistedBill;
+    });
+    jest.spyOn(billRepo, 'findById').mockImplementation(async () => persistedBill);
+
+    const synced = await billingService.getBillByOrderId(orderId, branchId);
+
+    expect(updateSpy).toHaveBeenCalledTimes(1);
+    expect(synced.items).toHaveLength(2);
+    expect(synced.items.map((i) => i.name)).toEqual(['Mataka Dahi', 'Lasoon Fry Combo']);
+    expect(synced.subtotal).toBe(200);
+    expect(synced.discountAmount).toBe(20);
+    expect(synced.grandTotal).toBe(180);
+  });
+
+  test('getBillByOrderId skips updating an already synchronized unpaid bill or a paid bill', async () => {
+    const branchId = '507f1f77bcf86cd799439001';
+    const orderId = '507f1f77bcf86cd799439002';
+
+    const syncedBill = {
+      _id: '507f1f77bcf86cd799439003',
+      branchId,
+      orderId: { _id: orderId },
+      status: 'unpaid',
+      discountType: 'none',
+      discountValue: 0,
+      discountAmount: 0,
+      subtotal: 40,
+      totalGst: 0,
+      gstBreakdown: [{ rate: 0, taxableAmount: 40, gstAmount: 0 }],
+      grandTotal: 40,
+      items: [
+        {
+          menuItemId: '507f1f77bcf86cd799439011',
+          name: 'Mataka Dahi',
+          quantity: 1,
+          unitPrice: 40,
+          gstRate: 0,
+          lineTotal: 40,
+          gstAmount: 0,
+        },
+      ],
+    };
+
+    jest.spyOn(orderRepo, 'findById').mockResolvedValue({
+      _id: orderId,
+      items: [
+        {
+          status: 'pending',
+          menuItemId: '507f1f77bcf86cd799439011',
+          quantity: 1,
+          menuItemSnapshot: { name: 'Mataka Dahi', price: 40, gstRate: 0 },
+        },
+      ],
+    });
+    jest.spyOn(Setting, 'findOne').mockReturnValue({ lean: jest.fn().mockResolvedValue(null) });
+    jest.spyOn(billRepo, 'findByOrderId').mockResolvedValue(syncedBill);
+    const updateSpy = jest.spyOn(billRepo, 'updateById').mockResolvedValue(syncedBill);
+
+    const firstResult = await billingService.getBillByOrderId(orderId, branchId);
+    expect(firstResult.subtotal).toBe(40);
+    expect(updateSpy).not.toHaveBeenCalled();
+
+    jest.spyOn(billRepo, 'findByOrderId').mockResolvedValue({ ...syncedBill, status: 'paid' });
+    const paidResult = await billingService.getBillByOrderId(orderId, branchId);
+    expect(paidResult.status).toBe('paid');
+    expect(updateSpy).not.toHaveBeenCalled();
   });
 });

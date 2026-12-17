@@ -33,17 +33,14 @@ const auditLogSchema = new mongoose.Schema(
     resourceId: { type: mongoose.Schema.Types.ObjectId, required: [true, 'Resource ID is required'] },
     beforeState: { type: mongoose.Schema.Types.Mixed },
     afterState: { type: mongoose.Schema.Types.Mixed },
-    ipAddress: { type: String },
   },
   {
     timestamps: { createdAt: true, updatedAt: false },
+    versionKey: false,
   }
 );
 
 auditLogSchema.index({ branchId: 1, createdAt: -1 });
-auditLogSchema.index({ actorId: 1 });
-auditLogSchema.index({ actionType: 1 });
-auditLogSchema.index({ resourceType: 1, resourceId: 1 });
 // TTL index: auto-delete audit logs after 7 days (604800 seconds)
 auditLogSchema.index({ createdAt: 1 }, { expireAfterSeconds: 7 * 24 * 60 * 60 });
 

@@ -11,7 +11,6 @@ const Table = require('../models/Table');
 const MenuCategory = require('../models/MenuCategory');
 const MenuItem = require('../models/MenuItem');
 const Order = require('../models/Order');
-const OrderItem = require('../models/OrderItem');
 const Bill = require('../models/Bill');
 const Transaction = require('../models/Transaction');
 const Setting = require('../models/Setting');
@@ -79,7 +78,6 @@ const migrate = async () => {
     ['MenuCategory', MenuCategory],
     ['MenuItem', MenuItem],
     ['Order', Order],
-    ['OrderItem', OrderItem],
     ['Bill', Bill],
     ['Transaction', Transaction],
     ['Setting', Setting],
@@ -110,7 +108,6 @@ const migrate = async () => {
     MenuCategory.syncIndexes(),
     MenuItem.syncIndexes(),
     Order.syncIndexes(),
-    OrderItem.syncIndexes(),
     Bill.syncIndexes(),
     Transaction.syncIndexes(),
     AuditLog.syncIndexes(),

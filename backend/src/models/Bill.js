@@ -39,7 +39,6 @@ const billSchema = new mongoose.Schema(
       type: mongoose.Schema.Types.ObjectId,
       ref: 'Order',
       required: [true, 'Order ID is required'],
-      unique: true,
     },
     orderType: {
       type: String,
@@ -77,12 +76,11 @@ const billSchema = new mongoose.Schema(
     createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
     updatedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
   },
-  { timestamps: true }
+  { timestamps: true, versionKey: false }
 );
 
 billSchema.index({ branchId: 1, invoiceNumber: 1 }, { unique: true });
 billSchema.index({ orderId: 1 }, { unique: true });
-billSchema.index({ branchId: 1, tableId: 1 });
 billSchema.index({ branchId: 1, status: 1, createdAt: -1 });
 billSchema.index({ branchId: 1, createdAt: -1 });
 

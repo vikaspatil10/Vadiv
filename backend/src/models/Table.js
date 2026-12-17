@@ -29,7 +29,7 @@ const tableSchema = new mongoose.Schema(
     createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
     updatedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
   },
-  { timestamps: true }
+  { timestamps: true, versionKey: false }
 );
 
 tableSchema.index({ branchId: 1, tableNumber: 1 }, { unique: true });

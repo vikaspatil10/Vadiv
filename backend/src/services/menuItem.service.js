@@ -36,7 +36,10 @@ const createItem = async (data, createdBy, branchId) => {
       { field: 'categoryId', message: 'Invalid category for this branch', code: 'INVALID_CATEGORY' },
     ]);
   }
-  const item = await menuItemRepo.create({ ...data, branchId, createdBy });
+  const cleanData = { ...data };
+  if (!cleanData.description) delete cleanData.description;
+  if (!cleanData.imageUrl) delete cleanData.imageUrl;
+  const item = await menuItemRepo.create({ ...cleanData, branchId, createdBy });
   return menuItemRepo.findById(item._id.toString(), branchId);
 };
 
@@ -78,7 +81,16 @@ const updateItem = async (id, updates, updatedBy, branchId) => {
       ]);
     }
   }
-  await menuItemRepo.updateById(id, { $set: { ...updates, updatedBy } }, branchId);
+  const cleanSet = { ...updates, updatedBy };
+  const unset = {};
+  for (const field of ['description', 'imageUrl']) {
+    if (cleanSet[field] === '') {
+      delete cleanSet[field];
+      unset[field] = '';
+    }
+  }
+  const updateOp = Object.keys(unset).length ? { $set: cleanSet, $unset: unset } : { $set: cleanSet };
+  await menuItemRepo.updateById(id, updateOp, branchId);
   return menuItemRepo.findById(id, branchId);
 };
 
