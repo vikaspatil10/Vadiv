@@ -1,58 +1,60 @@
-import { ChangeDetectionStrategy, ChangeDetectorRef, Component, OnInit } from '@angular/core';
-import { FormBuilder, FormGroup, Validators } from '@angular/forms';
+import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
+import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { Router } from '@angular/router';
+import { ButtonModule } from 'primeng/button';
+import { CardModule } from 'primeng/card';
+import { InputTextModule } from 'primeng/inputtext';
+import { PasswordModule } from 'primeng/password';
 import { AuthService } from '../../../core/services/auth.service';
 
 @Component({
   selector: 'app-login',
+  standalone: true,
+  imports: [
+    ReactiveFormsModule,
+    ButtonModule,
+    CardModule,
+    InputTextModule,
+    PasswordModule,
+  ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './login.component.html',
   styleUrls: ['./login.component.scss'],
 })
-export class LoginComponent implements OnInit {
-  form!: FormGroup;
-  loading = false;
-  errorMsg = '';
-  showPassword = false;
+export class LoginComponent {
+  private readonly fb = inject(FormBuilder);
+  private readonly authService = inject(AuthService);
+  private readonly router = inject(Router);
 
-  constructor(
-    private fb: FormBuilder,
-    private authService: AuthService,
-    private router: Router,
-    private cdr: ChangeDetectorRef,
-  ) {}
+  readonly loading = signal(false);
+  readonly errorMsg = signal('');
 
-  ngOnInit(): void {
-    this.form = this.fb.group({
-      email: ['', [Validators.required, Validators.email]],
-      password: ['', Validators.required],
-    });
-  }
+  readonly form = this.fb.group({
+    email: ['', [Validators.required, Validators.email]],
+    password: ['', Validators.required],
+  });
 
   onSubmit(): void {
-    if (this.form.invalid) return;
-    this.loading = true;
-    this.errorMsg = '';
-    const { email, password } = this.form.value;
-    this.authService.login(email, password).subscribe({
+    if (this.form.invalid || this.loading()) return;
+    this.loading.set(true);
+    this.errorMsg.set('');
+    const { email, password } = this.form.getRawValue();
+    this.authService.login(email || '', password || '').subscribe({
       next: (res) => {
-        this.loading = false;
-        // Redirect based on role
+        this.loading.set(false);
         const role = res.data.user.role;
         const roleRoutes: Record<string, string> = {
-          super_admin: '/branches',
-          admin: '/dashboard',
+          super_admin: '/orders',
+          admin: '/orders',
           counter_staff: '/orders',
           waiter: '/orders',
           chef: '/kds',
         };
         this.router.navigate([roleRoutes[role] || '/orders']);
-        this.cdr.markForCheck();
       },
       error: (err) => {
-        this.loading = false;
-        this.errorMsg = err.userMessage || err.error?.message || err.message || 'Login failed. Check your email and password.';
-        this.cdr.markForCheck();
+        this.loading.set(false);
+        this.errorMsg.set(err.userMessage || err.error?.message || err.message || 'Login failed. Check your email and password.');
       },
     });
   }

@@ -1,125 +1,140 @@
-import { Component, OnInit, OnDestroy, ChangeDetectionStrategy, ChangeDetectorRef } from '@angular/core';
+import { Component, OnInit, ChangeDetectionStrategy, DestroyRef, computed, inject, signal } from '@angular/core';
+import { DatePipe, DecimalPipe } from '@angular/common';
 import { Router } from '@angular/router';
-import { timer, Subscription, switchMap, fromEvent, filter, distinctUntilChanged } from 'rxjs';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { timer, switchMap, fromEvent, filter, distinctUntilChanged } from 'rxjs';
+import { CardModule } from 'primeng/card';
+import { TableModule } from 'primeng/table';
 import { DashboardService } from './dashboard.service';
 import { OrderService } from '../orders/order.service';
 import { SocketService } from '../../core/services/socket.service';
 import { AuthService } from '../../core/services/auth.service';
+import { LoadingSpinnerComponent } from '../../shared/components/loading-spinner/loading-spinner.component';
+import { StatusBadgeComponent } from '../../shared/components/status-badge/status-badge.component';
+
+const LIVE_STATUSES = ['pending', 'accepted', 'preparing', 'ready', 'served'];
 
 @Component({
   selector: 'app-dashboard',
+  standalone: true,
+  imports: [
+    DatePipe,
+    DecimalPipe,
+    CardModule,
+    TableModule,
+    LoadingSpinnerComponent,
+    StatusBadgeComponent,
+  ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './dashboard.component.html',
   styleUrls: ['./dashboard.component.scss'],
 })
-export class DashboardComponent implements OnInit, OnDestroy {
-  summary: any = null;
-  waiterPerf: any[] = [];
-  liveOrders: any[] = [];
-  loading = true;
-  isCounterStaff = false;
-  private subs: Subscription[] = [];
+export class DashboardComponent implements OnInit {
+  private readonly dashService = inject(DashboardService);
+  private readonly orderService = inject(OrderService);
+  private readonly socketService = inject(SocketService);
+  private readonly authService = inject(AuthService);
+  private readonly router = inject(Router);
+  private readonly destroyRef = inject(DestroyRef);
 
-  constructor(
-    private dashService: DashboardService,
-    private orderService: OrderService,
-    private socketService: SocketService,
-    private authService: AuthService,
-    private router: Router,
-    private cdr: ChangeDetectorRef,
-  ) {}
+  readonly summary = signal<any>(null);
+  readonly waiterPerf = signal<any[]>([]);
+  readonly liveOrders = signal<any[]>([]);
+  readonly loading = signal(true);
+  readonly isCounterStaff = computed(() => this.authService.currentUser()?.role === 'counter_staff');
 
   ngOnInit(): void {
-    this.isCounterStaff = this.authService.getCurrentUser()?.role === 'counter_staff';
+    this.authService.activeBranchId$.pipe(
+      filter((id): id is string => !!id),
+      distinctUntilChanged(),
+      takeUntilDestroyed(this.destroyRef),
+    ).subscribe(() => {
+      this.loading.set(true);
+      this.refreshSummary(false);
+      this.loadLiveOrders();
+      if (!this.isCounterStaff()) {
+        this.dashService.getWaiterPerformance().subscribe({
+          next: res => this.waiterPerf.set((res.data as any[]) || []),
+          error: () => { /* ignore */ },
+        });
+      }
+    });
 
-    // Wait for an active branchId before loading branch-scoped dashboard data
-    this.subs.push(
-      this.authService.activeBranchId$.pipe(
-        filter((id): id is string => !!id),
-        distinctUntilChanged(),
-      ).subscribe(() => {
-        this.loading = true;
-        this.cdr.markForCheck();
-        this.refreshSummary(false);
-        this.loadLiveOrders();
-        if (!this.isCounterStaff) {
-          this.dashService.getWaiterPerformance().subscribe({
-            next: res => {
-              this.waiterPerf = (res.data as any[]) || [];
-              this.cdr.markForCheck();
-            },
-            error: () => { /* ignore */ },
-          });
-        }
-      }),
-      timer(60000, 60000).pipe(
-        filter(() => !document.hidden && !!this.authService.getActiveBranchId()),
-        switchMap(() => this.dashService.getSummary(true)),
-      ).subscribe({
-        next: res => {
-          this.summary = res.data;
-          this.loading = false;
-          this.cdr.markForCheck();
-        },
-        error: () => { /* ignore */ },
-      }),
-    );
+    timer(60000, 60000).pipe(
+      filter(() => !document.hidden && !!this.authService.getActiveBranchId()),
+      switchMap(() => this.dashService.getSummary(true)),
+      takeUntilDestroyed(this.destroyRef),
+    ).subscribe({
+      next: res => {
+        this.summary.set(res.data);
+        this.loading.set(false);
+      },
+      error: () => { /* ignore */ },
+    });
 
-    // Real-time order updates + resilient background sync
-    this.subs.push(
-      this.socketService.connected.subscribe(connected => {
-        if (connected && this.authService.getActiveBranchId()) {
-          this.loadLiveOrders(true);
-          this.refreshSummary(true);
-        }
-      }),
-      this.socketService.onOrderNew().subscribe(({ order }) => {
-        this.upsertLiveOrder(order);
-        this.refreshSummary();
-        this.cdr.markForCheck();
-      }),
-      this.socketService.onOrderUpdated().subscribe(({ orderId, changes }) => {
-        const existing = this.liveOrders.find(x => x._id === orderId);
-        if (existing) {
-          this.upsertLiveOrder({ ...existing, ...(changes as any), _id: orderId });
-        } else if (changes && typeof changes === 'object') {
-          this.upsertLiveOrder({ ...(changes as any), _id: orderId });
-        }
-        this.cdr.markForCheck();
-      }),
-      this.socketService.onOrderStatusChanged().subscribe(({ orderId, status }) => {
-        if (status === 'completed' || status === 'cancelled') {
-          this.liveOrders = this.liveOrders.filter(x => x._id !== orderId);
-        } else {
-          this.liveOrders = this.liveOrders.map(x => x._id === orderId ? { ...x, status } : x);
-        }
-        this.refreshSummary();
-        this.cdr.markForCheck();
-      }),
-      this.socketService.onOrderCancelled().subscribe(({ orderId }) => {
-        this.liveOrders = this.liveOrders.filter(x => x._id !== orderId);
-        this.refreshSummary();
-        this.cdr.markForCheck();
-      }),
-      this.socketService.onBillingCompleted().subscribe(({ orderId }) => {
-        if (orderId) {
-          this.liveOrders = this.liveOrders.filter(x => x._id !== orderId);
-        } else {
-          this.loadLiveOrders();
-        }
-        this.refreshSummary();
-        this.cdr.markForCheck();
-      }),
-      this.socketService.onOrderSplit().subscribe(() => {
-        this.loadLiveOrders();
-        this.refreshSummary();
-      }),
-      this.socketService.fallbackPoll(10000, 45000).pipe(filter(() => !!this.authService.getActiveBranchId())).subscribe(() => this.loadLiveOrders(true)),
-      fromEvent(window, 'focus').pipe(filter(() => !!this.authService.getActiveBranchId())).subscribe(() => {
+    this.socketService.connected.pipe(
+      filter(connected => connected && !!this.authService.getActiveBranchId()),
+      takeUntilDestroyed(this.destroyRef),
+    ).subscribe(() => {
+      this.loadLiveOrders(true);
+      this.refreshSummary(true);
+    });
+
+    this.socketService.onOrderNew().pipe(takeUntilDestroyed(this.destroyRef)).subscribe(({ order }) => {
+      this.upsertLiveOrder(order);
+      this.refreshSummary(true);
+    });
+
+    this.socketService.onOrderUpdated().pipe(takeUntilDestroyed(this.destroyRef)).subscribe(({ orderId, changes }) => {
+      const idx = this.liveOrders().findIndex(x => x._id === orderId);
+      if (idx >= 0) {
+        this.upsertLiveOrder({ ...this.liveOrders()[idx], ...(changes as any), _id: orderId });
+      } else {
         this.loadLiveOrders(true);
-        this.refreshSummary(true);
-      }),
-    );
+      }
+    });
+
+    this.socketService.onOrderStatusChanged().pipe(takeUntilDestroyed(this.destroyRef)).subscribe(({ orderId, status }) => {
+      if (['completed', 'cancelled'].includes(status)) {
+        this.liveOrders.update(list => list.filter(x => x._id !== orderId));
+      } else {
+        const idx = this.liveOrders().findIndex(x => x._id === orderId);
+        if (idx >= 0) this.upsertLiveOrder({ ...this.liveOrders()[idx], status });
+      }
+      this.refreshSummary(true);
+    });
+
+    this.socketService.onOrderCancelled().pipe(takeUntilDestroyed(this.destroyRef)).subscribe(({ orderId }) => {
+      this.liveOrders.update(list => list.filter(x => x._id !== orderId));
+      this.refreshSummary(true);
+    });
+
+    this.socketService.onBillingCompleted().pipe(takeUntilDestroyed(this.destroyRef)).subscribe(({ orderId }) => {
+      if (orderId) {
+        this.liveOrders.update(list => list.filter(x => x._id !== orderId));
+      } else {
+        this.loadLiveOrders(true);
+      }
+      this.refreshSummary(true);
+    });
+
+    this.socketService.onOrderSplit().pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => {
+      this.loadLiveOrders(true);
+      this.refreshSummary(true);
+    });
+
+    this.socketService.fallbackPoll(10000, 45000).pipe(
+      filter(() => !!this.authService.getActiveBranchId()),
+      takeUntilDestroyed(this.destroyRef),
+    ).subscribe(() => this.loadLiveOrders(true));
+
+    fromEvent(window, 'focus').pipe(
+      filter(() => !!this.authService.getActiveBranchId()),
+      takeUntilDestroyed(this.destroyRef),
+    ).subscribe(() => {
+      this.loadLiveOrders(true);
+      this.refreshSummary(true);
+    });
   }
 
   openOrder(order: any): void {
@@ -134,40 +149,36 @@ export class DashboardComponent implements OnInit, OnDestroy {
 
   private upsertLiveOrder(order: any): void {
     if (!order || !order._id) return;
-    if (!['pending', 'accepted', 'preparing', 'ready', 'served'].includes(order.status)) {
-      this.liveOrders = this.liveOrders.filter(x => x._id !== order._id);
+    if (!LIVE_STATUSES.includes(order.status)) {
+      this.liveOrders.update(list => list.filter(x => x._id !== order._id));
       return;
     }
-    const idx = this.liveOrders.findIndex(x => x._id === order._id);
-    if (idx < 0) this.liveOrders = [order, ...this.liveOrders];
-    else this.liveOrders = this.liveOrders.map((x, i) => i === idx ? { ...x, ...order } : x);
+    this.liveOrders.update(list => {
+      const idx = list.findIndex(x => x._id === order._id);
+      return idx < 0
+        ? [order, ...list]
+        : list.map((x, i) => i === idx ? { ...x, ...order } : x);
+    });
   }
 
   private refreshSummary(silent = true): void {
     this.dashService.getSummary(silent).subscribe({
       next: res => {
-        this.summary = res.data;
-        this.loading = false;
-        this.cdr.markForCheck();
+        this.summary.set(res.data);
+        this.loading.set(false);
       },
-      error: () => {
-        this.loading = false;
-        this.cdr.markForCheck();
-      },
+      error: () => this.loading.set(false),
     });
   }
 
   private loadLiveOrders(silent = false): void {
     this.orderService.getOrders({ status: 'pending,accepted,preparing,ready,served' }, silent).subscribe({
       next: res => {
-        this.liveOrders = ((res.data as any) || []).filter((order: any) =>
-          ['pending', 'accepted', 'preparing', 'ready', 'served'].includes(order.status)
+        this.liveOrders.set(
+          ((res.data as any) || []).filter((order: any) => LIVE_STATUSES.includes(order.status)),
         );
-        this.cdr.markForCheck();
       },
       error: () => { /* ignore */ },
     });
   }
-
-  ngOnDestroy(): void { this.subs.forEach(s => s.unsubscribe()); }
 }

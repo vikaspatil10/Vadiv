@@ -1,32 +1,39 @@
 <div class="login-page">
-  <mat-card class="login-card">
+  <p-card styleClass="login-card">
     <div class="login-brand">
       <img src="assets/logo.jpg" alt="Vadhiv Akkha Masoor" class="login-logo">
-      <mat-card-title class="login-title">Vadhiv Akkha Masoor</mat-card-title>
+      <div class="login-title">Vadhiv Akkha Masoor</div>
       <p class="login-subtitle">Hotel &amp; Restaurant POS</p>
     </div>
-    <form [formGroup]="form" (ngSubmit)="onSubmit()">
-      <mat-form-field appearance="outline" class="full-width">
-        <mat-label>Email</mat-label>
-        <input matInput type="email" formControlName="email" autocomplete="email">
-        <mat-error *ngIf="form.get('email')?.hasError('required')">Email is required</mat-error>
-        <mat-error *ngIf="form.get('email')?.hasError('email')">Invalid email</mat-error>
-      </mat-form-field>
-      <mat-form-field appearance="outline" class="full-width password-field">
-        <mat-label>Password</mat-label>
-        <input matInput [type]="showPassword ? 'text' : 'password'" formControlName="password" autocomplete="current-password">
-        <button mat-icon-button matSuffix type="button" (click)="showPassword = !showPassword"
-          [attr.aria-label]="showPassword ? 'Hide password' : 'Show password'">
-          <mat-icon>{{ showPassword ? 'visibility_off' : 'visibility' }}</mat-icon>
-        </button>
-        <mat-error *ngIf="form.get('password')?.hasError('required')">Password is required</mat-error>
-      </mat-form-field>
-      <div *ngIf="errorMsg" role="alert" aria-live="assertive" class="error-msg">{{ errorMsg }}</div>
-      <button mat-raised-button color="primary" type="submit" class="login-submit"
-        [disabled]="form.invalid || loading">
-        <mat-spinner *ngIf="loading" diameter="18" class="btn-spinner"></mat-spinner>
-        {{ loading ? 'Signing in…' : 'Sign In' }}
-      </button>
+
+    <form [formGroup]="form" (ngSubmit)="onSubmit()" class="p-dialog-fields">
+      <div class="p-field">
+        <label class="p-field-label" for="login-email">Email</label>
+        <input id="login-email" pInputText pSize="small" type="email" formControlName="email"
+          autocomplete="email" placeholder="you@restaurant.com" class="p-input-full">
+        @if (form.get('email')?.touched && form.get('email')?.hasError('required')) {
+          <small class="p-field-error">Email is required</small>
+        }
+        @if (form.get('email')?.touched && form.get('email')?.hasError('email')) {
+          <small class="p-field-error">Invalid email</small>
+        }
+      </div>
+
+      <div class="p-field">
+        <label class="p-field-label" for="login-password">Password</label>
+        <p-password inputId="login-password" formControlName="password" [feedback]="false" [toggleMask]="true"
+          size="small" [fluid]="true" autocomplete="current-password"></p-password>
+        @if (form.get('password')?.touched && form.get('password')?.hasError('required')) {
+          <small class="p-field-error">Password is required</small>
+        }
+      </div>
+
+      @if (errorMsg()) {
+        <div role="alert" aria-live="assertive" class="error-msg">{{ errorMsg() }}</div>
+      }
+
+      <p-button type="submit" [label]="loading() ? 'Signing in…' : 'Sign In'" size="small"
+        [loading]="loading()" [disabled]="form.invalid || loading()" [fluid]="true" styleClass="login-submit"></p-button>
     </form>
-  </mat-card>
+  </p-card>
 </div>

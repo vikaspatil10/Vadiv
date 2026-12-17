@@ -1,31 +1,44 @@
-import { Component, OnInit, ChangeDetectionStrategy, ChangeDetectorRef } from '@angular/core';
-import { CdkDragDrop, moveItemInArray } from '@angular/cdk/drag-drop';
-import { MatDialog } from '@angular/material/dialog';
-import { MatSnackBar } from '@angular/material/snack-bar';
+import { Component, OnInit, ChangeDetectionStrategy, inject, signal } from '@angular/core';
+import { RouterLink } from '@angular/router';
+import { CdkDragDrop, DragDropModule, moveItemInArray } from '@angular/cdk/drag-drop';
+import { ButtonModule } from 'primeng/button';
+import { CardModule } from 'primeng/card';
+import { DialogService } from 'primeng/dynamicdialog';
+import { TooltipModule } from 'primeng/tooltip';
 import { MenuService } from '../menu.service';
 import { AuthService } from '../../../core/services/auth.service';
+import { ToastService } from '../../../core/services/toast.service';
 import { CategoryFormComponent } from '../category-form/category-form.component';
 import { ConfirmDialogComponent } from '../../../shared/components/confirm-dialog/confirm-dialog.component';
+import { LoadingSpinnerComponent } from '../../../shared/components/loading-spinner/loading-spinner.component';
+import { StatusBadgeComponent } from '../../../shared/components/status-badge/status-badge.component';
 
 @Component({
   selector: 'app-category-list',
+  standalone: true,
+  imports: [
+    RouterLink,
+    DragDropModule,
+    ButtonModule,
+    CardModule,
+    TooltipModule,
+    LoadingSpinnerComponent,
+    StatusBadgeComponent,
+  ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './category-list.component.html',
   styleUrls: ['./category-list.component.scss'],
 })
 export class CategoryListComponent implements OnInit {
-  categories: any[] = [];
-  loading = true;
-  busyCategoryId: string | null = null;
-  isAdmin = false;
+  private readonly menuService = inject(MenuService);
+  private readonly authService = inject(AuthService);
+  private readonly dialog = inject(DialogService);
+  private readonly toast = inject(ToastService);
 
-  constructor(
-    private menuService: MenuService,
-    private authService: AuthService,
-    private dialog: MatDialog,
-    private snack: MatSnackBar,
-    private cdr: ChangeDetectorRef,
-  ) {}
+  readonly categories = signal<any[]>([]);
+  readonly loading = signal(true);
+  readonly busyCategoryId = signal<string | null>(null);
+  isAdmin = false;
 
   ngOnInit(): void {
     const role = this.authService.getCurrentUser()?.role;
@@ -34,39 +47,36 @@ export class CategoryListComponent implements OnInit {
   }
 
   load(): void {
-    this.loading = true;
-    this.cdr.markForCheck();
+    this.loading.set(true);
     this.menuService.getCategories().subscribe({
       next: res => {
-        this.categories = (res.data as any) || [];
-        this.loading = false;
-        this.cdr.markForCheck();
+        this.categories.set((res.data as any) || []);
+        this.loading.set(false);
       },
-      error: () => {
-        this.loading = false;
-        this.cdr.markForCheck();
-      },
+      error: () => this.loading.set(false),
     });
   }
 
   openForm(category?: any): void {
     if (!this.isAdmin) return;
     const ref = this.dialog.open(CategoryFormComponent, {
+      header: category ? 'Edit Category' : 'Add Category',
       width: '440px',
-      maxWidth: 'calc(100vw - 32px)',
+      modal: true,
+      dismissableMask: true,
       data: { category },
     });
-    ref.afterClosed().subscribe(val => {
+    ref?.onClose.subscribe(val => {
       if (!val) return;
       const req = category
         ? this.menuService.updateCategory(category._id, val)
         : this.menuService.createCategory(val);
       req.subscribe({
         next: () => {
-          this.snack.open(category ? 'Category updated' : 'Category added', 'OK', { duration: 2500 });
+          this.toast.success(category ? 'Category updated' : 'Category added');
           this.load();
         },
-        error: err => this.snack.open(err.userMessage || 'Failed to save category', 'OK', { duration: 3500 }),
+        error: err => this.toast.error(err.userMessage || 'Failed to save category'),
       });
     });
   }
@@ -74,30 +84,31 @@ export class CategoryListComponent implements OnInit {
   remove(category: any): void {
     if (!this.isAdmin) return;
     const ref = this.dialog.open(ConfirmDialogComponent, {
+      header: 'Delete Category',
+      width: '380px',
+      modal: true,
       data: { title: 'Delete Category', message: `Delete category "${category.name}"?`, confirmLabel: 'Delete' },
     });
-    ref.afterClosed().subscribe(ok => {
+    ref?.onClose.subscribe(ok => {
       if (!ok) return;
-      this.busyCategoryId = category._id;
-      this.cdr.markForCheck();
+      this.busyCategoryId.set(category._id);
       this.menuService.deleteCategory(category._id).subscribe({
         next: () => {
-          this.busyCategoryId = null;
-          this.snack.open('Category deleted', 'OK', { duration: 2500 });
+          this.busyCategoryId.set(null);
+          this.toast.success('Category deleted');
           this.load();
         },
-        error: () => {
-          this.busyCategoryId = null;
-          this.cdr.markForCheck();
-        },
+        error: () => this.busyCategoryId.set(null),
       });
     });
   }
 
   drop(event: CdkDragDrop<any[]>): void {
     if (!this.isAdmin) return;
-    moveItemInArray(this.categories, event.previousIndex, event.currentIndex);
-    this.categories.forEach((cat, i) => {
+    const updated = [...this.categories()];
+    moveItemInArray(updated, event.previousIndex, event.currentIndex);
+    this.categories.set(updated);
+    updated.forEach((cat, i) => {
       this.menuService.updateCategory(cat._id, { displayOrder: i }).subscribe();
     });
   }

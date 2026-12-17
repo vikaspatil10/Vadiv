@@ -1,0 +1,48 @@
+.reports-form {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  align-items: flex-end;
+}
+
+.report-type-field {
+  flex: 1 1 180px;
+  min-width: 150px;
+}
+
+.report-date-field {
+  flex: 1 1 150px;
+  min-width: 140px;
+}
+
+.report-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+@media (max-width: 600px) {
+  .report-type-field,
+  .report-date-field {
+    flex: 1 1 100%;
+    min-width: 0;
+  }
+
+  .report-actions {
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+
+    ::ng-deep .run-report-btn {
+      grid-column: 1 / -1;
+      width: 100%;
+    }
+
+    ::ng-deep .p-button {
+      width: 100%;
+      justify-content: center;
+    }
+  }
+}

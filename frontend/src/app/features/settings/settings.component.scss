@@ -1,11 +1,63 @@
-.settings-container {
-  max-width: 500px;
-  margin: 32px auto;
-  padding: 24px;
-  background: #fff;
-  border-radius: 8px;
-  box-shadow: 0 2px 8px rgba(0,0,0,0.08);
+.settings-page {
+  max-width: 860px;
+  margin: 0 auto;
 }
-::ng-deep .page-container .mat-mdc-form-field-subscript-wrapper {
-  display: none;
+
+.settings-title {
+  margin: 0 0 18px;
+  color: #1a237e;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.section-heading {
+  font-size: 15px;
+  font-weight: 600;
+  margin-bottom: 14px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.info-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 140px;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.discount-row {
+  display: flex;
+  gap: 12px;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+}
+
+.discount-field {
+  flex: 1 1 200px;
+  max-width: 260px;
+  min-width: 0;
+}
+
+.gst-pill {
+  background: #e3f2fd;
+  color: #1565c0;
+  font-weight: 700;
+  padding: 4px 12px;
+  border-radius: 16px;
+  font-size: 13px;
+}
+
+@media (max-width: 520px) {
+  .info-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+
+  .discount-field {
+    flex: 1 1 100%;
+    max-width: none;
+  }
 }

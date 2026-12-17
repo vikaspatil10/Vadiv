@@ -1,13 +1,13 @@
-import { ChangeDetectionStrategy, Component, Inject } from '@angular/core';
-import { CommonModule } from '@angular/common';
+import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
 import { FormBuilder, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
-import { MatButtonModule } from '@angular/material/button';
-import { MAT_DIALOG_DATA, MatDialogRef } from '@angular/material/dialog';
-import { MatDialogModule } from '@angular/material/dialog';
-import { MatFormFieldModule } from '@angular/material/form-field';
-import { MatInputModule } from '@angular/material/input';
-import { MatSelectModule } from '@angular/material/select';
-import { MatSlideToggleModule } from '@angular/material/slide-toggle';
+import { ButtonModule } from 'primeng/button';
+import { DynamicDialogConfig, DynamicDialogRef } from 'primeng/dynamicdialog';
+import { InputGroupModule } from 'primeng/inputgroup';
+import { InputGroupAddonModule } from 'primeng/inputgroupaddon';
+import { InputTextModule } from 'primeng/inputtext';
+import { SelectModule } from 'primeng/select';
+import { TextareaModule } from 'primeng/textarea';
+import { ToggleSwitchModule } from 'primeng/toggleswitch';
 
 interface MenuCategoryOption {
   _id: string;
@@ -18,28 +18,35 @@ interface MenuCategoryOption {
   selector: 'app-menu-item-form',
   standalone: true,
   imports: [
-    CommonModule,
-    MatDialogModule,
-    MatButtonModule,
-    MatFormFieldModule,
-    MatInputModule,
-    MatSelectModule,
-    MatSlideToggleModule,
     ReactiveFormsModule,
+    ButtonModule,
+    InputGroupModule,
+    InputGroupAddonModule,
+    InputTextModule,
+    SelectModule,
+    TextareaModule,
+    ToggleSwitchModule,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './menuform.html',
   styleUrls: ['./menu-item-form.component.scss'],
 })
 export class MenuItemFormComponent {
+  private readonly fb = inject(FormBuilder);
+  readonly dialogRef = inject(DynamicDialogRef);
+  readonly config = inject(DynamicDialogConfig);
+  readonly data: { item?: any; categories: MenuCategoryOption[] } = this.config.data || { categories: [] };
+
+  readonly foodTypeOptions = [
+    { label: 'Vegetarian', value: 'veg' },
+    { label: 'Non-vegetarian', value: 'non-veg' },
+    { label: 'Vegan', value: 'vegan' },
+  ];
+
   form: FormGroup;
 
-  constructor(
-    private fb: FormBuilder,
-    public dialogRef: MatDialogRef<MenuItemFormComponent>,
-    @Inject(MAT_DIALOG_DATA) public data: { item?: any; categories: MenuCategoryOption[] },
-  ) {
-    const item = data.item;
+  constructor() {
+    const item = this.data?.item;
     this.form = this.fb.group({
       name: [item?.name || '', [Validators.required, Validators.maxLength(200)]],
       categoryId: [item?.categoryId?._id || item?.categoryId || '', Validators.required],

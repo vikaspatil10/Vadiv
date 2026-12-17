@@ -1,33 +1,57 @@
 <div class="page-container category-list-page">
   <div class="page-header">
     <div class="header-left">
-      <button mat-stroked-button routerLink="/menu/items">
-        <mat-icon>arrow_back</mat-icon> Menu Items
-      </button>
+      <p-button label="Menu Items" icon="pi pi-arrow-left" [outlined]="true" size="small" routerLink="/menu/items" />
       <h2 class="page-heading">Menu Categories</h2>
     </div>
-    <button *ngIf="isAdmin" mat-raised-button color="primary" (click)="openForm()">
-      <mat-icon>add</mat-icon> Add Category
-    </button>
+    @if (isAdmin) {
+      <p-button label="Add Category" icon="pi pi-plus" size="small" (onClick)="openForm()" />
+    }
   </div>
-  <app-loading-spinner *ngIf="loading"></app-loading-spinner>
-  <div *ngIf="!loading" cdkDropList (cdkDropListDropped)="drop($event)" class="category-list">
-    <mat-card *ngFor="let cat of categories" cdkDrag class="category-card">
-      <mat-icon *ngIf="isAdmin" cdkDragHandle class="drag-handle">drag_handle</mat-icon>
-      <div class="category-info">
-        <div class="category-name">{{ cat.name }}</div>
-        <div *ngIf="cat.description" class="category-desc">{{ cat.description }}</div>
-      </div>
-      <div class="category-actions">
-        <app-status-badge [status]="cat.isActive ? 'active' : 'inactive'"></app-status-badge>
-        <ng-container *ngIf="isAdmin">
-          <button mat-icon-button matTooltip="Edit" aria-label="Edit category" [disabled]="busyCategoryId === cat._id" (click)="openForm(cat)"><mat-icon>edit</mat-icon></button>
-          <button mat-icon-button color="warn" matTooltip="Delete" aria-label="Delete category" [disabled]="busyCategoryId === cat._id" (click)="remove(cat)">
-            <mat-spinner *ngIf="busyCategoryId === cat._id" diameter="18"></mat-spinner>
-            <mat-icon *ngIf="busyCategoryId !== cat._id">delete</mat-icon>
-          </button>
-        </ng-container>
-      </div>
-    </mat-card>
-  </div>
+  @if (loading()) {
+    <app-loading-spinner></app-loading-spinner>
+  } @else {
+    <div cdkDropList (cdkDropListDropped)="drop($event)" class="category-list">
+      @for (cat of categories(); track cat._id) {
+        <p-card cdkDrag class="category-card">
+          <div class="category-row">
+            @if (isAdmin) {
+              <i class="pi pi-bars drag-handle" cdkDragHandle aria-label="Reorder category"></i>
+            }
+            <div class="category-info">
+              <div class="category-name">{{ cat.name }}</div>
+              @if (cat.description) {
+                <div class="category-desc">{{ cat.description }}</div>
+              }
+            </div>
+            <div class="category-actions">
+              <app-status-badge [status]="cat.isActive ? 'active' : 'inactive'"></app-status-badge>
+              @if (isAdmin) {
+                <p-button
+                  icon="pi pi-pencil"
+                  [text]="true"
+                  [rounded]="true"
+                  size="small"
+                  pTooltip="Edit"
+                  ariaLabel="Edit category"
+                  [disabled]="busyCategoryId() === cat._id"
+                  (onClick)="openForm(cat)" />
+                <p-button
+                  icon="pi pi-trash"
+                  [text]="true"
+                  [rounded]="true"
+                  size="small"
+                  severity="danger"
+                  pTooltip="Delete"
+                  ariaLabel="Delete category"
+                  [loading]="busyCategoryId() === cat._id"
+                  [disabled]="busyCategoryId() === cat._id"
+                  (onClick)="remove(cat)" />
+              }
+            </div>
+          </div>
+        </p-card>
+      }
+    </div>
+  }
 </div>

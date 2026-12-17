@@ -1,44 +1,70 @@
-  <h2 mat-dialog-title>{{ data ? 'Edit' : 'Add' }} User</h2>
-    <mat-dialog-content>
-      <form [formGroup]="form" style="display:flex;flex-direction:column;gap:12px;padding-top:8px">
-        <mat-form-field appearance="outline">
-          <mat-label>Name</mat-label>
-          <input matInput formControlName="name">
-        </mat-form-field>
-        <mat-form-field appearance="outline">
-          <mat-label>Email (Unique Login)</mat-label>
-          <input matInput type="email" formControlName="email" placeholder="e.g. waiter1.br1@hotel.com">
-        </mat-form-field>
-        <mat-form-field appearance="outline" *ngIf="!data">
-          <mat-label>Password</mat-label>
-          <input matInput type="password" formControlName="password">
-        </mat-form-field>
-        <mat-form-field appearance="outline">
-          <mat-label>Phone</mat-label>
-          <input matInput formControlName="phone">
-        </mat-form-field>
-        <mat-form-field appearance="outline">
-          <mat-label>Role</mat-label>
-          <mat-select formControlName="role">
-            <mat-option *ngFor="let r of roles" [value]="r._id">
-              {{ r.name.replace('_', ' ') | titlecase }}
-            </mat-option>
-          </mat-select>
-        </mat-form-field>
-        <mat-form-field appearance="outline" *ngIf="isSuperAdmin && selectedRoleName !== 'super_admin'">
-          <mat-label>Branch</mat-label>
-          <mat-select formControlName="branchId">
-            <mat-option *ngFor="let b of branches" [value]="b._id">
-              {{ b.name }} ({{ b.code }})
-            </mat-option>
-          </mat-select>
-        </mat-form-field>
-      </form>
-    </mat-dialog-content>
-    <mat-dialog-actions align="end">
-      <button mat-button [disabled]="saving" (click)="dialogRef.close()">Cancel</button>
-      <button mat-raised-button color="primary" [disabled]="form.invalid || saving" (click)="save()">
-        <mat-spinner *ngIf="saving" diameter="18" class="btn-spinner"></mat-spinner>
-        {{ saving ? 'Saving…' : 'Save' }}
-      </button>
-    </mat-dialog-actions>
+<form [formGroup]="form" class="p-dialog-fields" (ngSubmit)="save()">
+  <div class="p-field">
+    <label class="p-field-label" for="userName">Name</label>
+    <input id="userName" pInputText pSize="small" formControlName="name" class="p-input-full" />
+  </div>
+
+  <div class="p-field">
+    <label class="p-field-label" for="userEmail">Email (Unique Login)</label>
+    <input id="userEmail" pInputText pSize="small" type="email" formControlName="email" placeholder="e.g. waiter1.br1@hotel.com" class="p-input-full" />
+  </div>
+
+  @if (!data) {
+    <div class="p-field">
+      <label class="p-field-label" for="userPassword">Password</label>
+      <p-password
+        formControlName="password"
+        inputId="userPassword"
+        size="small"
+        [feedback]="false"
+        [toggleMask]="true"
+        [fluid]="true"
+        autocomplete="new-password" />
+    </div>
+  }
+
+  <div class="p-field">
+    <label class="p-field-label" for="userPhone">Phone</label>
+    <input id="userPhone" pInputText pSize="small" formControlName="phone" class="p-input-full" />
+  </div>
+
+  <div class="p-field">
+    <label class="p-field-label" for="userRole">Role</label>
+    <p-select
+      inputId="userRole"
+      formControlName="role"
+      [options]="roleOptions()"
+      optionLabel="label"
+      optionValue="_id"
+      placeholder="Select role"
+      size="small"
+      [fluid]="true"
+      appendTo="body" />
+  </div>
+
+  @if (isSuperAdmin() && selectedRoleName !== 'super_admin') {
+    <div class="p-field">
+      <label class="p-field-label" for="userBranch">Branch</label>
+      <p-select
+        inputId="userBranch"
+        formControlName="branchId"
+        [options]="branchOptions()"
+        optionLabel="label"
+        optionValue="_id"
+        placeholder="Select branch"
+        size="small"
+        [fluid]="true"
+        appendTo="body" />
+    </div>
+  }
+</form>
+
+<div class="p-dialog-actions">
+  <p-button label="Cancel" [text]="true" size="small" [disabled]="saving()" (onClick)="dialogRef.close()" />
+  <p-button
+    [label]="saving() ? 'Saving…' : 'Save'"
+    size="small"
+    [loading]="saving()"
+    [disabled]="form.invalid || saving()"
+    (onClick)="save()" />
+</div>

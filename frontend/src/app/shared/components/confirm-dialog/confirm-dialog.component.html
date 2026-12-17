@@ -1,6 +1,5 @@
-<h2 mat-dialog-title>{{ data.title }}</h2>
-<mat-dialog-content>{{ data.message }}</mat-dialog-content>
-<mat-dialog-actions align="end">
-  <button mat-button (click)="dialogRef.close(false)">{{ data.cancelLabel || 'Cancel' }}</button>
-  <button mat-raised-button color="warn" (click)="dialogRef.close(true)">{{ data.confirmLabel || 'Confirm' }}</button>
-</mat-dialog-actions>
+<p style="margin:4px 0 0;color:#374151;line-height:1.5">{{ data.message }}</p>
+<div class="p-dialog-actions">
+  <p-button [label]="data.cancelLabel || 'Cancel'" size="small" severity="secondary" [text]="true" (onClick)="dialogRef.close(false)"></p-button>
+  <p-button [label]="data.confirmLabel || 'Confirm'" size="small" severity="danger" (onClick)="dialogRef.close(true)"></p-button>
+</div>

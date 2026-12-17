@@ -1,141 +1,173 @@
-<ng-container *ngIf="isAuthPage; else appShell">
-  <mat-progress-bar *ngIf="loading$ | async" mode="indeterminate" color="accent" class="global-loader auth-loader"></mat-progress-bar>
-  <router-outlet></router-outlet>
-</ng-container>
+<p-toast position="top-right"></p-toast>
 
-<ng-template #appShell>
-  <mat-sidenav-container class="app-shell">
-    <mat-sidenav #sideNav [mode]="isMobile ? 'over' : 'side'" [opened]="!isMobile || mobileNavOpen"
-      (closedStart)="mobileNavOpen = false" class="app-sidebar">
-      <div class="sidenav-inner">
-        <div class="brand-header">
-          <img src="assets/logo.jpg" alt="Vadhiv Akkha Masoor" class="brand-logo">
-          <div class="brand-text">
-            <div class="brand-title">{{ settings.restaurantName }}</div>
-            <div class="brand-subtitle" *ngIf="activeBranchLabel">{{ activeBranchLabel }}</div>
-            <div class="brand-subtitle muted" *ngIf="!activeBranchLabel">Restaurant POS</div>
-          </div>
-        </div>
-        <div class="role-header">
-          {{ user?.role?.replace('_', ' ') | titlecase }}
-        </div>
-
-        <mat-nav-list class="sidenav-links">
-          <!-- Super Admin only -->
-          <ng-container *ngIf="user?.role === 'super_admin'">
-            <a mat-list-item routerLink="/branches" routerLinkActive="active-nav" (click)="closeMobileNav()">
-              <mat-icon class="nav-icon">store</mat-icon>
-              <span class="nav-label">Branches</span>
-            </a>
-          </ng-container>
-
-          <!-- Admin, Super Admin & Counter Staff (Dashboard/Today's Sales) -->
-          <ng-container *ngIf="isAdminOrCounter">
-            <a mat-list-item routerLink="/dashboard" routerLinkActive="active-nav" (click)="closeMobileNav()">
-              <mat-icon class="nav-icon">dashboard</mat-icon>
-              <span class="nav-label">{{ user?.role === 'counter_staff' ? "Today's Sales" : 'Dashboard' }}</span>
-            </a>
-          </ng-container>
-
-          <!-- Admin & Super Admin only -->
-          <ng-container *ngIf="isAdminOrSuper">
-            <a mat-list-item routerLink="/settings" routerLinkActive="active-nav" (click)="closeMobileNav()">
-              <mat-icon class="nav-icon">settings</mat-icon>
-              <span class="nav-label">Settings</span>
-            </a>
-            <a mat-list-item routerLink="/users" routerLinkActive="active-nav" (click)="closeMobileNav()">
-              <mat-icon class="nav-icon">people</mat-icon>
-              <span class="nav-label">Users</span>
-            </a>
-            <a mat-list-item routerLink="/reports" routerLinkActive="active-nav" (click)="closeMobileNav()">
-              <mat-icon class="nav-icon">bar_chart</mat-icon>
-              <span class="nav-label">Reports</span>
-            </a>
-            <a mat-list-item routerLink="/audit" routerLinkActive="active-nav" (click)="closeMobileNav()">
-              <mat-icon class="nav-icon">history</mat-icon>
-              <span class="nav-label">Audit Logs</span>
-            </a>
-          </ng-container>
-
-          <!-- All roles -->
-          <a mat-list-item routerLink="/tables" routerLinkActive="active-nav" (click)="closeMobileNav()">
-            <mat-icon class="nav-icon">table_restaurant</mat-icon>
-            <span class="nav-label">Tables</span>
-          </a>
-          <a mat-list-item routerLink="/menu" routerLinkActive="active-nav" (click)="closeMobileNav()">
-            <mat-icon class="nav-icon">restaurant_menu</mat-icon>
-            <span class="nav-label">Menu</span>
-          </a>
-
-          <!-- Waiter, Counter Staff & Admin -->
-          <ng-container *ngIf="user?.role === 'waiter' || isAdminOrCounter">
-            <a mat-list-item routerLink="/orders" routerLinkActive="active-nav" (click)="closeMobileNav()">
-              <mat-icon class="nav-icon">receipt_long</mat-icon>
-              <span class="nav-label">Orders</span>
-            </a>
-          </ng-container>
-
-          <!-- Chef, Counter Staff & Admin -->
-          <ng-container *ngIf="user?.role === 'chef' || isAdminOrCounter">
-            <a mat-list-item routerLink="/kds" routerLinkActive="active-nav" (click)="closeMobileNav()">
-              <mat-icon class="nav-icon">kitchen</mat-icon>
-              <span class="nav-label">Kitchen Display</span>
-            </a>
-          </ng-container>
-
-          <!-- Counter staff -->
-          <!-- <ng-container *ngIf="user?.role === 'counter_staff' || isAdminOrSuper">
-            <a mat-list-item routerLink="/billing" routerLinkActive="active-nav" (click)="closeMobileNav()">
-              <mat-icon class="nav-icon">payments</mat-icon>
-              <span class="nav-label">Billing</span>
-            </a>
-          </ng-container> -->
-        </mat-nav-list>
-
-        <!-- Change Password (Super Admin only) & Logout -->
-        <div class="sidenav-footer">
-          <!-- <button *ngIf="user?.role === 'super_admin'" mat-stroked-button class="logout-btn" (click)="openChangePassword()">
-            <mat-icon>key</mat-icon> Change Password
-          </button> -->
-          <button mat-stroked-button class="logout-btn" (click)="logout()">
-            <mat-icon>logout</mat-icon> Logout
-          </button>
-        </div>
+<ng-template #sidebarNav>
+  <div class="sidenav-inner">
+    <div class="brand-header">
+      <img src="assets/logo.jpg" alt="Vadhiv Akkha Masoor" class="brand-logo">
+      <div class="brand-text">
+        <div class="brand-title">{{ settings().restaurantName }}</div>
+        @if (activeBranchLabel()) {
+          <div class="brand-subtitle">{{ activeBranchLabel() }}</div>
+        } @else {
+          <div class="brand-subtitle muted">Restaurant POS</div>
+        }
       </div>
-    </mat-sidenav>
+    </div>
 
-    <!-- Main content -->
-    <mat-sidenav-content class="app-content">
-      <mat-toolbar color="primary" class="app-toolbar">
-        <button *ngIf="isMobile" mat-icon-button aria-label="Open navigation" (click)="toggleMobileNav()">
-          <mat-icon>menu</mat-icon>
-        </button>
-        <img *ngIf="isMobile" src="assets/logo.jpg" alt="Logo" class="toolbar-logo">
-        <span class="page-title">{{ pageTitle }}</span>
+    <div class="role-header">
+      {{ user()?.role?.replace('_', ' ') | titlecase }}
+    </div>
+
+    <nav class="sidenav-links" aria-label="Main navigation">
+      <!-- Waiter, Counter Staff & Admin (Primary POS view) -->
+      @if (user()?.role === 'waiter' || isAdminOrCounter()) {
+        <a class="nav-item" routerLink="/orders" routerLinkActive="active-nav" (click)="closeMobileNav()">
+          <i class="pi pi-receipt nav-icon"></i>
+          <span class="nav-label">Orders</span>
+        </a>
+      }
+
+      <!-- Super Admin only -->
+      @if (user()?.role === 'super_admin') {
+        <a class="nav-item" routerLink="/branches" routerLinkActive="active-nav" (click)="closeMobileNav()">
+          <i class="pi pi-shop nav-icon"></i>
+          <span class="nav-label">Branches</span>
+        </a>
+      }
+
+      <!-- Admin, Super Admin & Counter Staff (Dashboard/Today's Sales) -->
+      @if (isAdminOrCounter()) {
+        <a class="nav-item" routerLink="/dashboard" routerLinkActive="active-nav" (click)="closeMobileNav()">
+          <i class="pi pi-th-large nav-icon"></i>
+          <span class="nav-label">{{ user()?.role === 'counter_staff' ? "Today's Sales" : 'Dashboard' }}</span>
+        </a>
+      }
+
+      <!-- Admin & Super Admin only -->
+      @if (isAdminOrSuper()) {
+        <a class="nav-item" routerLink="/settings" routerLinkActive="active-nav" (click)="closeMobileNav()">
+          <i class="pi pi-cog nav-icon"></i>
+          <span class="nav-label">Settings</span>
+        </a>
+        <a class="nav-item" routerLink="/users" routerLinkActive="active-nav" (click)="closeMobileNav()">
+          <i class="pi pi-users nav-icon"></i>
+          <span class="nav-label">Users</span>
+        </a>
+        <a class="nav-item" routerLink="/reports" routerLinkActive="active-nav" (click)="closeMobileNav()">
+          <i class="pi pi-chart-bar nav-icon"></i>
+          <span class="nav-label">Reports</span>
+        </a>
+        <a class="nav-item" routerLink="/audit" routerLinkActive="active-nav" (click)="closeMobileNav()">
+          <i class="pi pi-history nav-icon"></i>
+          <span class="nav-label">Audit Logs</span>
+        </a>
+      }
+
+      <!-- All roles -->
+      <a class="nav-item" routerLink="/tables" routerLinkActive="active-nav" (click)="closeMobileNav()">
+        <i class="pi pi-objects-column nav-icon"></i>
+        <span class="nav-label">Tables</span>
+      </a>
+      <a class="nav-item" routerLink="/menu" routerLinkActive="active-nav" (click)="closeMobileNav()">
+        <i class="pi pi-book nav-icon"></i>
+        <span class="nav-label">Menu</span>
+      </a>
+
+      <!-- Chef, Counter Staff & Admin -->
+      @if (user()?.role === 'chef' || isAdminOrCounter()) {
+        <a class="nav-item" routerLink="/kds" routerLinkActive="active-nav" (click)="closeMobileNav()">
+          <i class="pi pi-bell nav-icon"></i>
+          <span class="nav-label">Kitchen Display</span>
+        </a>
+      }
+
+      <!-- Counter staff -->
+      <!-- <ng-container *ngIf="user?.role === 'counter_staff' || isAdminOrSuper">
+        <a class="nav-item" routerLink="/billing" routerLinkActive="active-nav" (click)="closeMobileNav()">
+          <i class="pi pi-wallet nav-icon"></i>
+          <span class="nav-label">Billing</span>
+        </a>
+      </ng-container> -->
+    </nav>
+
+    <!-- Change Password (Super Admin only) & Logout -->
+    <div class="sidenav-footer">
+      <!-- <button *ngIf="user?.role === 'super_admin'" pButton size="small" [outlined]="true" class="logout-btn" (click)="openChangePassword()">
+        Change Password
+      </button> -->
+      <p-button label="Logout" icon="pi pi-sign-out" size="small" [outlined]="true" styleClass="logout-btn" (onClick)="logout()"></p-button>
+    </div>
+  </div>
+</ng-template>
+
+@if (isAuthPage()) {
+  @if (loading()) {
+    <p-progressbar mode="indeterminate" styleClass="global-loader auth-loader"></p-progressbar>
+  }
+  <router-outlet></router-outlet>
+} @else {
+  <div class="app-shell">
+    @if (!isMobile()) {
+      <aside class="app-sidebar">
+        <ng-container *ngTemplateOutlet="sidebarNav"></ng-container>
+      </aside>
+    } @else {
+      <p-drawer [visible]="mobileNavOpen()" (visibleChange)="mobileNavOpen.set($event)"
+        position="left" [modal]="true" [showCloseIcon]="false" styleClass="app-mobile-drawer">
+        <ng-container *ngTemplateOutlet="sidebarNav"></ng-container>
+      </p-drawer>
+    }
+
+    <div class="app-content">
+      <header class="app-toolbar">
+        @if (isMobile()) {
+          <p-button icon="pi pi-bars" size="small" [text]="true" styleClass="toolbar-icon-btn"
+            ariaLabel="Open navigation" (onClick)="toggleMobileNav()"></p-button>
+          <img src="assets/logo.jpg" alt="Logo" class="toolbar-logo">
+        }
+        <span class="page-title">{{ pageTitle() }}</span>
 
         <!-- Super Admin Branch Switcher -->
-        <mat-select *ngIf="user?.role === 'super_admin' && branches.length > 0"
-          [value]="activeBranchId"
-          (selectionChange)="onBranchChange($event.value)"
-          class="branch-switcher"
-          aria-label="Select branch">
-          <mat-option *ngFor="let b of branches" [value]="b._id">
-            {{ b.name }} ({{ b.code }})
-          </mat-option>
-        </mat-select>
+        @if (user()?.role === 'super_admin' && branches().length > 0) {
+          <p-select
+            [ngModel]="activeBranchId()"
+            (ngModelChange)="onBranchChange($event)"
+            [options]="branches()"
+            optionLabel="name"
+            optionValue="_id"
+            size="small"
+            styleClass="branch-switcher"
+            ariaLabel="Select branch">
+            <ng-template #selectedItem let-b>
+              @if (b) {
+                <span>{{ isCompactToolbar() ? b.code : (b.name + ' (' + b.code + ')') }}</span>
+              }
+            </ng-template>
+            <ng-template #item let-b>
+              <span>{{ b.name }} ({{ b.code }})</span>
+            </ng-template>
+          </p-select>
+        }
 
-        <span class="user-label">{{ user?.name }} ({{ user?.role?.replace('_', ' ') | titlecase }})</span>
-        <button *ngIf="user?.role !== 'chef'" mat-icon-button matTooltip="Printer Setup" aria-label="Printer Setup" (click)="openPrinterSettings()">
-          <mat-icon>print</mat-icon>
-        </button>
-        <button *ngIf="user?.role === 'super_admin'" mat-icon-button matTooltip="Change my password" aria-label="Change my password" (click)="openChangePassword()">
-          <mat-icon>key</mat-icon>
-        </button>
-      </mat-toolbar>
-      <mat-progress-bar *ngIf="loading$ | async" mode="indeterminate" color="accent" class="global-loader"></mat-progress-bar>
-      <div class="app-route-body">
+        <span class="user-label">{{ user()?.name }} ({{ user()?.role?.replace('_', ' ') | titlecase }})</span>
+
+        @if (user()?.role !== 'chef') {
+          <p-button icon="pi pi-print" size="small" [text]="true" styleClass="toolbar-icon-btn"
+            pTooltip="Printer Setup" tooltipPosition="bottom" ariaLabel="Printer Setup" (onClick)="openPrinterSettings()"></p-button>
+        }
+        @if (user()?.role === 'super_admin') {
+          <p-button icon="pi pi-key" size="small" [text]="true" styleClass="toolbar-icon-btn"
+            pTooltip="Change my password" tooltipPosition="bottom" ariaLabel="Change my password" (onClick)="openChangePassword()"></p-button>
+        }
+      </header>
+
+      @if (loading()) {
+        <p-progressbar mode="indeterminate" styleClass="global-loader"></p-progressbar>
+      }
+
+      <main class="app-route-body">
         <router-outlet></router-outlet>
-      </div>
-    </mat-sidenav-content>
-  </mat-sidenav-container>
-</ng-template>
+      </main>
+    </div>
+  </div>
+}

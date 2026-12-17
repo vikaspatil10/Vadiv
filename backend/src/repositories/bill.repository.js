@@ -3,6 +3,7 @@ const Bill = require('../models/Bill');
 
 const populateBill = (query) =>
   query
+    .populate('branchId', 'name code address phone gstNumber')
     .populate('orderId', 'orderNumber status tableId waiterId')
     .populate('tableId', 'tableNumber section')
     .populate('transactions')

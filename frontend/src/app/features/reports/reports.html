@@ -1,111 +1,158 @@
-    <div class="page-container">
-      <h2 style="margin-top:0">Reports</h2>
-      <mat-card style="margin-bottom:20px; padding:12px" class="reports">
-        <form [formGroup]="form" style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
-          <mat-form-field appearance="outline" style="flex:1 1 180px;min-width:150px">
-            <mat-label>Report Type</mat-label>
-            <mat-select formControlName="reportType" (selectionChange)="onReportTypeChange()">
-              <mat-option value="sales-summary">Sales Summary</mat-option>
-              <mat-option value="item-sales">Item Sales</mat-option>
-              <mat-option value="payment-methods">Payment Methods</mat-option>
-              <mat-option value="cancelled-orders">Cancelled Orders</mat-option>
-              <mat-option value="tax">Tax / GST</mat-option>
-            </mat-select>
-          </mat-form-field>
-          <mat-form-field appearance="outline" style="flex:1 1 150px;min-width:140px">
-            <mat-label>From</mat-label>
-            <input matInput [matDatepicker]="fromPicker" formControlName="from">
-            <mat-datepicker-toggle matIconSuffix [for]="fromPicker"></mat-datepicker-toggle>
-            <mat-datepicker #fromPicker></mat-datepicker>
-          </mat-form-field>
-          <mat-form-field appearance="outline" style="flex:1 1 150px;min-width:140px">
-            <mat-label>To</mat-label>
-            <input matInput [matDatepicker]="toPicker" formControlName="to">
-            <mat-datepicker-toggle matIconSuffix [for]="toPicker"></mat-datepicker-toggle>
-            <mat-datepicker #toPicker></mat-datepicker>
-          </mat-form-field>
-          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
-            <button mat-raised-button color="primary" type="button" [disabled]="loading" (click)="load()" style="min-height:44px">
-              <mat-spinner *ngIf="loading" diameter="18" class="btn-spinner"></mat-spinner>
-              {{ loading ? 'Loading…' : 'Run' }}
-            </button>
-            <button mat-button type="button" (click)="clearDates()" *ngIf="form.value.from || form.value.to" [disabled]="loading">Clear</button>
-            <button mat-stroked-button type="button" [disabled]="!!exporting" (click)="exportFile('pdf')" style="min-height:44px">
-              <mat-spinner *ngIf="exporting === 'pdf'" diameter="16" class="btn-spinner"></mat-spinner>
-              {{ exporting === 'pdf' ? 'Exporting…' : 'Export PDF' }}
-            </button>
-            <button mat-stroked-button type="button" [disabled]="!!exporting" (click)="exportFile('xlsx')" style="min-height:44px">
-              <mat-spinner *ngIf="exporting === 'xlsx'" diameter="16" class="btn-spinner"></mat-spinner>
-              {{ exporting === 'xlsx' ? 'Exporting…' : 'Export XLSX' }}
-            </button>
-          </div>
-        </form>
-      </mat-card>
-
-      <app-loading-spinner *ngIf="loading"></app-loading-spinner>
-
-      <!-- Revenue Summary Cards (Sales Summary) -->
-      <div *ngIf="!loading && isSalesSummary && summary"
-        style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(210px,100%),1fr));gap:14px;margin-bottom:20px">
-        <mat-card style="padding:16px">
-          <div style="font-size:12px;opacity:0.7;text-transform:uppercase">Daily Total Revenue (Today)</div>
-          <div style="font-size:clamp(22px, 4vw, 26px);font-weight:700;margin-top:6px;color:#2e7d32">
-            {{ currencySymbol }}{{ summary.dailyTotal | number:'1.2-2' }}
-          </div>
-        </mat-card>
-        <mat-card style="padding:16px">
-          <div style="font-size:12px;opacity:0.7;text-transform:uppercase">Monthly Total Revenue (This Month)</div>
-          <div style="font-size:clamp(22px, 4vw, 26px);font-weight:700;margin-top:6px;color:#1565c0">
-            {{ currencySymbol }}{{ summary.monthlyTotal | number:'1.2-2' }}
-          </div>
-        </mat-card>
-        <mat-card style="padding:16px">
-          <div style="font-size:12px;opacity:0.7;text-transform:uppercase">Selected Dates Total</div>
-          <div style="font-size:clamp(22px, 4vw, 26px);font-weight:700;margin-top:6px;color:#6a4101">
-            {{ currencySymbol }}{{ summary.selectedTotal | number:'1.2-2' }}
-          </div>
-          <div style="font-size:12px;opacity:0.65;margin-top:4px">{{ selectedRangeLabel }}</div>
-        </mat-card>
+<div class="page-container">
+  <h2 style="margin-top:0">Reports</h2>
+  <p-card [style]="{ 'margin-bottom': '20px' }" styleClass="reports">
+    <form [formGroup]="form" class="reports-form">
+      <div class="p-field report-type-field">
+        <label class="p-field-label" for="reportType">Report Type</label>
+        <p-select
+          inputId="reportType"
+          formControlName="reportType"
+          [options]="reportTypeOptions"
+          optionLabel="label"
+          optionValue="value"
+          size="small"
+          [fluid]="true"
+          appendTo="body"
+          (onChange)="onReportTypeChange()" />
       </div>
 
-      <!-- Day-wise Revenue Table (Sales Summary) -->
-      <mat-card *ngIf="!loading && isSalesSummary && summary">
-        <div *ngIf="rows.length > 0; else emptyDayWise" class="table-scroll">
-          <mat-table [dataSource]="rows" style="min-width:340px">
-            <ng-container matColumnDef="date">
-              <mat-header-cell *matHeaderCellDef>Date</mat-header-cell>
-              <mat-cell *matCellDef="let row">{{ row.date }}</mat-cell>
-              <mat-footer-cell *matFooterCellDef><strong>Total ({{ selectedRangeLabel }})</strong></mat-footer-cell>
-            </ng-container>
-            <ng-container matColumnDef="totalRevenue">
-              <mat-header-cell *matHeaderCellDef>Total Revenue</mat-header-cell>
-              <mat-cell *matCellDef="let row">{{ currencySymbol }}{{ row.totalRevenue | number:'1.2-2' }}</mat-cell>
-              <mat-footer-cell *matFooterCellDef><strong>{{ currencySymbol }}{{ summary.selectedTotal | number:'1.2-2' }}</strong></mat-footer-cell>
-            </ng-container>
-            <mat-header-row *matHeaderRowDef="['date', 'totalRevenue']"></mat-header-row>
-            <mat-row *matRowDef="let row; columns: ['date', 'totalRevenue']"></mat-row>
-            <mat-footer-row *matFooterRowDef="['date', 'totalRevenue']" style="background:#f9f6ef"></mat-footer-row>
-          </mat-table>
-        </div>
-        <ng-template #emptyDayWise>
-          <div style="padding:32px;text-align:center;opacity:0.7">No paid revenue found for {{ selectedRangeLabel }}.</div>
-        </ng-template>
-      </mat-card>
+      <div class="p-field report-date-field">
+        <label class="p-field-label" for="reportFrom">From</label>
+        <p-datepicker
+          inputId="reportFrom"
+          formControlName="from"
+          dateFormat="yy-mm-dd"
+          placeholder="YYYY-MM-DD"
+          [showIcon]="true"
+          size="small"
+          [fluid]="true"
+          appendTo="body" />
+      </div>
 
-      <!-- Other Report Types -->
-      <mat-card *ngIf="!loading && !isSalesSummary && loaded">
-        <div *ngIf="rows.length > 0; else emptyReport" class="table-scroll">
-          <mat-table [dataSource]="rows" style="min-width:440px">
-            <ng-container *ngFor="let col of columns" [matColumnDef]="col">
-              <mat-header-cell *matHeaderCellDef>{{ headerLabel(col) }}</mat-header-cell>
-              <mat-cell *matCellDef="let row">{{ formatCell(col, row[col]) }}</mat-cell>
-            </ng-container>
-            <mat-header-row *matHeaderRowDef="columns"></mat-header-row>
-            <mat-row *matRowDef="let row; columns: columns"></mat-row>
-          </mat-table>
+      <div class="p-field report-date-field">
+        <label class="p-field-label" for="reportTo">To</label>
+        <p-datepicker
+          inputId="reportTo"
+          formControlName="to"
+          dateFormat="yy-mm-dd"
+          placeholder="YYYY-MM-DD"
+          [showIcon]="true"
+          size="small"
+          [fluid]="true"
+          appendTo="body" />
+      </div>
+
+      <div class="report-actions">
+        <p-button
+          [label]="loading() ? 'Loading…' : 'Run'"
+          icon="pi pi-play"
+          size="small"
+          styleClass="run-report-btn"
+          [loading]="loading()"
+          [disabled]="loading()"
+          (onClick)="load()" />
+        @if (form.value.from || form.value.to) {
+          <p-button label="Clear" [text]="true" size="small" [disabled]="loading()" (onClick)="clearDates()" />
+        }
+        <p-button
+          [label]="exporting() === 'pdf' ? 'Exporting…' : 'Export PDF'"
+          icon="pi pi-file-pdf"
+          [outlined]="true"
+          size="small"
+          styleClass="export-btn"
+          [loading]="exporting() === 'pdf'"
+          [disabled]="!!exporting()"
+          (onClick)="exportFile('pdf')" />
+        <p-button
+          [label]="exporting() === 'xlsx' ? 'Exporting…' : 'Export XLSX'"
+          icon="pi pi-file-excel"
+          [outlined]="true"
+          size="small"
+          styleClass="export-btn"
+          [loading]="exporting() === 'xlsx'"
+          [disabled]="!!exporting()"
+          (onClick)="exportFile('xlsx')" />
+      </div>
+    </form>
+  </p-card>
+
+  @if (loading()) {
+    <app-loading-spinner></app-loading-spinner>
+  } @else if (isSalesSummary && summary(); as s) {
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(210px,100%),1fr));gap:14px;margin-bottom:20px">
+      <p-card>
+        <div style="font-size:12px;opacity:0.7;text-transform:uppercase">Daily Total Revenue (Today)</div>
+        <div style="font-size:clamp(22px, 4vw, 26px);font-weight:700;margin-top:6px;color:#2e7d32">
+          {{ currencySymbol() }}{{ s.dailyTotal | number:'1.2-2' }}
         </div>
-        <ng-template #emptyReport>
-          <div style="padding:32px;text-align:center;opacity:0.7">No data found for the selected dates.</div>
-        </ng-template>
-      </mat-card>
+      </p-card>
+      <p-card>
+        <div style="font-size:12px;opacity:0.7;text-transform:uppercase">Monthly Total Revenue (This Month)</div>
+        <div style="font-size:clamp(22px, 4vw, 26px);font-weight:700;margin-top:6px;color:#1565c0">
+          {{ currencySymbol() }}{{ s.monthlyTotal | number:'1.2-2' }}
+        </div>
+      </p-card>
+      <p-card>
+        <div style="font-size:12px;opacity:0.7;text-transform:uppercase">Selected Dates Total</div>
+        <div style="font-size:clamp(22px, 4vw, 26px);font-weight:700;margin-top:6px;color:#6a4101">
+          {{ currencySymbol() }}{{ s.selectedTotal | number:'1.2-2' }}
+        </div>
+        <div style="font-size:12px;opacity:0.65;margin-top:4px">{{ selectedRangeLabel }}</div>
+      </p-card>
     </div>
+
+    <p-card>
+      @if (rows().length > 0) {
+        <div class="table-scroll">
+          <p-table [value]="rows()" size="small" [tableStyle]="{ 'min-width': '340px' }">
+            <ng-template #header>
+              <tr>
+                <th>Date</th>
+                <th>Total Revenue</th>
+              </tr>
+            </ng-template>
+            <ng-template #body let-row>
+              <tr>
+                <td>{{ row.date }}</td>
+                <td>{{ currencySymbol() }}{{ row.totalRevenue | number:'1.2-2' }}</td>
+              </tr>
+            </ng-template>
+            <ng-template #footer>
+              <tr style="background:#f9f6ef">
+                <td><strong>Total ({{ selectedRangeLabel }})</strong></td>
+                <td><strong>{{ currencySymbol() }}{{ s.selectedTotal | number:'1.2-2' }}</strong></td>
+              </tr>
+            </ng-template>
+          </p-table>
+        </div>
+      } @else {
+        <div style="padding:32px;text-align:center;opacity:0.7">No paid revenue found for {{ selectedRangeLabel }}.</div>
+      }
+    </p-card>
+  } @else if (!isSalesSummary && loaded()) {
+    <p-card>
+      @if (rows().length > 0) {
+        <div class="table-scroll">
+          <p-table [value]="rows()" size="small" [tableStyle]="{ 'min-width': '440px' }">
+            <ng-template #header>
+              <tr>
+                @for (col of columns(); track col) {
+                  <th>{{ headerLabel(col) }}</th>
+                }
+              </tr>
+            </ng-template>
+            <ng-template #body let-row>
+              <tr>
+                @for (col of columns(); track col) {
+                  <td>{{ formatCell(col, row[col]) }}</td>
+                }
+              </tr>
+            </ng-template>
+          </p-table>
+        </div>
+      } @else {
+        <div style="padding:32px;text-align:center;opacity:0.7">No data found for the selected dates.</div>
+      }
+    </p-card>
+  }
+</div>

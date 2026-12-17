@@ -13,17 +13,19 @@
   font-size: 13px;
 }
 
-.add-branch-btn {
-  min-height: 44px;
-}
-
-.branch-table {
-  width: 100%;
-  min-width: 640px;
+.branch-name-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
 }
 
 .active-chip {
-  margin-left: 8px;
+  font-size: 11px;
+}
+
+.mobile-active-chip {
+  margin-top: 4px;
   font-size: 11px;
 }
 
@@ -36,7 +38,8 @@
   white-space: nowrap;
 }
 
-.manage-btn {
-      margin-right: 8px;
-    margin-bottom: 10px;
+.actions-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
 }

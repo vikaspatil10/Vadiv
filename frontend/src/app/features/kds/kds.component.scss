@@ -18,9 +18,8 @@
 }
 
 .kds-empty-icon {
-  font-size: 48px;
-  width: 48px;
-  height: 48px;
+  display: inline-block;
+  font-size: 40px;
 }
 
 .kds-grid {
@@ -30,7 +29,7 @@
 }
 
 .kds-card {
-  padding: 12px;
+  --p-card-body-padding: 14px;
 }
 
 .kds-card-header {
@@ -96,8 +95,8 @@
     grid-template-columns: minmax(0, 1fr);
     gap: 10px;
   }
+  .kds-actions p-button,
   .kds-actions button {
     width: 100%;
-    min-height: 44px;
   }
 }

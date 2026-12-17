@@ -1,0 +1,91 @@
+.menu-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+}
+
+.menu-title-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.menu-admin-btns {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.menu-filter-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 1 auto;
+}
+
+.menu-search-field {
+  width: 220px;
+}
+
+:host ::ng-deep .menu-type-select {
+  width: 130px;
+}
+
+.row-actions-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.empty-msg {
+  padding: 16px;
+  margin: 0;
+  color: #666;
+  text-align: center;
+}
+
+@media (max-width: 960px) {
+  .menu-header {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .menu-title-row {
+    justify-content: space-between;
+  }
+  .menu-filter-bar {
+    width: 100%;
+  }
+  .menu-search-field {
+    flex: 1 1 auto;
+    width: auto;
+  }
+}
+
+@media (max-width: 600px) {
+  .menu-title-row {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+  .menu-admin-btns {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+
+    ::ng-deep .p-button {
+      width: 100%;
+      padding: 0 6px;
+      font-size: 12px;
+      justify-content: center;
+    }
+  }
+  :host ::ng-deep .menu-type-select {
+    width: 120px;
+    flex-shrink: 0;
+  }
+}

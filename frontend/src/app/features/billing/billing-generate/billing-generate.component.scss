@@ -5,7 +5,7 @@
 }
 
 .bill-error-card {
-  padding: 20px;
+  --p-card-body-padding: 20px;
   text-align: center;
 }
 
@@ -133,13 +133,10 @@
 }
 
 .secondary-action-btn {
-  min-height: 44px;
   background: #fff;
 }
 
 .collect-pay-btn {
-  min-height: 48px;
-  font-size: 15px;
   font-weight: 600;
 }
 
@@ -147,14 +144,13 @@
   margin-bottom: 16px;
   background: #e8f5e9;
   text-align: center;
-  padding: 20px;
+  --p-card-body-padding: 20px;
 }
 
 .paid-icon {
+  display: inline-block;
   color: #2e7d32;
-  font-size: 44px;
-  width: 44px;
-  height: 44px;
+  font-size: 40px;
   margin: auto;
 }
 
@@ -181,9 +177,11 @@
 
 .back-orders-btn,
 .print-bill-btn {
-  min-height: 44px;
+  white-space: nowrap;
 }
-
+.margin-top-button{
+  margin-top: 18px;
+}
 @media (max-width: 600px) {
   .billgenerate {
     margin: 10px auto;
@@ -234,16 +232,21 @@
     border-top: 1px solid #eee;
     padding-top: 10px;
   }
+  .bill-form-row > p-button,
   .bill-form-row > button {
-    width: 100%;
-    min-height: 46px;
+    margin-left: auto;
   }
   .bill-footer-actions {
-    flex-direction: column-reverse;
+    // flex-direction: column-reverse;
     align-items: stretch;
 
+    p-button,
     button {
-      width: 100%;
+   
     }
+
   }
+  .margin-top-button{
+  margin-top: 0px;
+}
 }

@@ -1,7 +1,13 @@
-import { Injectable } from '@angular/core';
+import { Injectable, inject, signal } from '@angular/core';
 import { BehaviorSubject } from 'rxjs';
 import { AppSettingsService } from './app-settings.service';
 import { AuthService } from './auth.service';
+import {
+  formatCleanMoney,
+  formatReceiptTimestamp,
+  getBillPaymentDetails,
+  getBillTotalQuantity,
+} from '../utils/bill-display.helper';
 
 export type PrinterMode = 'browser' | 'bluetooth' | 'rawbt' | 'local_agent';
 export type PaperWidth = '58mm' | '80mm';
@@ -32,7 +38,11 @@ const BLE_SERVICE_UUIDS = [
 
 @Injectable({ providedIn: 'root' })
 export class ThermalPrinterService {
+  private readonly appSettings = inject(AppSettingsService);
+  private readonly authService = inject(AuthService);
+
   private configSubject = new BehaviorSubject<PrinterConfig>(this.loadConfig());
+  readonly config = signal<PrinterConfig>(this.configSubject.value);
   config$ = this.configSubject.asObservable();
 
   private bleDevice: any = null;
@@ -42,13 +52,8 @@ export class ThermalPrinterService {
   private logoEscPosBytes: Uint8Array | null = null;
   private logoLoadPromise: Promise<void> | null = null;
 
-  constructor(
-    private appSettings: AppSettingsService,
-    private authService: AuthService,
-  ) {}
-
   get snapshot(): PrinterConfig {
-    return this.configSubject.value;
+    return this.config();
   }
 
   get isBluetoothSupported(): boolean {
@@ -76,8 +81,9 @@ export class ThermalPrinterService {
   }
 
   saveConfig(partial: Partial<PrinterConfig>): void {
-    const next: PrinterConfig = { ...this.configSubject.value, ...partial };
+    const next: PrinterConfig = { ...this.config(), ...partial };
     localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+    this.config.set(next);
     this.configSubject.next(next);
   }
 
@@ -318,8 +324,12 @@ export class ThermalPrinterService {
       return;
     }
     if (cfg.mode === 'local_agent') {
-      const url = (cfg.agentUrl || 'http://127.0.0.1:9100/print').trim();
-      const res = await fetch(url, {
+      const rawUrl = (cfg.agentUrl || 'http://127.0.0.1:9100/print').trim();
+      const parsed = new URL(rawUrl);
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+        throw new Error('Local print agent URL must use http or https');
+      }
+      const res = await fetch(parsed.toString(), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ type: kind, rawBase64: this.bytesToBase64(bytes) }),
@@ -448,15 +458,40 @@ export class ThermalPrinterService {
     return textBytes;
   }
 
+  private resolveBillBranch(bill: any): any {
+    if (bill?.branchId && typeof bill.branchId === 'object' && bill.branchId.name) {
+      return bill.branchId;
+    }
+    const branchId = typeof bill?.branchId === 'string' ? bill.branchId : this.authService.getActiveBranchId();
+    return this.authService.branches().find(b => b._id === branchId) || this.authService.currentUser()?.branch || null;
+  }
+
+  private padCols(name: string, qty: string, rate: string, total: string, width: number): string {
+    const qW = width <= 34 ? 4 : 5;
+    const rW = width <= 34 ? 6 : 8;
+    const tW = width <= 34 ? 7 : 9;
+    const nW = Math.max(8, width - qW - rW - tW - 3);
+    const cleanName = String(name || '');
+    const colName = (cleanName.length > nW ? cleanName.slice(0, nW - 1) + '.' : cleanName).padEnd(nW);
+    const colQty = String(qty).padStart(qW);
+    const colRate = String(rate).padStart(rW);
+    const colTotal = String(total).padStart(tW);
+    return `${colName} ${colQty} ${colRate} ${colTotal}`;
+  }
+
   private buildBillEscPos(bill: any, paper: PaperWidth): Uint8Array {
     const w = this.cols(paper);
     const dash = '-'.repeat(w) + '\n';
     const settings = this.appSettings.snapshot;
-    const cur = (settings.currencySymbol || 'Rs.').replace(/₹/g, 'Rs.');
+    const branch = this.resolveBillBranch(bill);
+    const cur = (settings.currencySymbol || '').replace(/₹/g, 'Rs.').trim();
+    const curPrefix = cur ? `${cur} ` : '';
     const isParcel = bill.orderType === 'parcel' || !bill.tableId;
+    const { isPaid, modeText, receivedTotal } = getBillPaymentDetails(bill);
     const tableNum = bill.tableId?.tableNumber || '-';
-    const logoSrc = this.logoPrintDataUrl || (typeof document !== 'undefined' ? new URL(this.logoUrl, document.baseURI).href : this.logoUrl);
     const items = Array.isArray(bill.items) ? bill.items : [];
+    const totalQty = getBillTotalQuantity(bill);
+    const createdOn = formatReceiptTimestamp(bill.createdAt);
 
     const cmds: Array<number | string> = [
       0x1b, 0x40,
@@ -464,50 +499,69 @@ export class ThermalPrinterService {
       0x1d, 0x21, 0x11,
       `${settings.restaurantName || 'Restaurant POS'}\n`,
       0x1d, 0x21, 0x00,
-      'TAX INVOICE\n',
     ];
 
-    if (isParcel) {
-      cmds.push(0x1b, 0x45, 0x01, '[ PARCEL / TAKEAWAY ]\n', 0x1b, 0x45, 0x00);
-    }
+    if (branch?.address) cmds.push(`${branch.address}\n`);
+    if (branch?.gstNumber) cmds.push(`GST Number: ${branch.gstNumber}\n`);
+    if (branch?.phone) cmds.push(`Phone Number: ${branch.phone}\n`);
 
     cmds.push(
       0x1b, 0x61, 0x00,
       dash,
-      `Inv # : ${bill.invoiceNumber || ''}\n`,
-      `Order : ${bill.orderId?.orderNumber || ''}\n`,
-      isParcel ? 'Type  : Parcel (Takeaway)\n' : `Table : ${tableNum}\n`,
-      `Date  : ${new Date(bill.createdAt || Date.now()).toLocaleString()}\n`,
+      `Bill No: ${bill.invoiceNumber || ''}\n`,
+      `Created On: ${createdOn}\n`,
+      `Bill To: ${isParcel ? 'Parcel Sale' : `Table ${tableNum}`}\n`,
       dash,
       0x1b, 0x45, 0x01,
-      this.padLine('ITEM xQTY', 'AMT', w) + '\n',
+      this.padCols('Item Name', 'Qty', 'Rate', 'Total', w) + '\n',
       0x1b, 0x45, 0x00,
       dash,
     );
 
     for (const r of items) {
-      const total = ((Number(r.lineTotal) || 0) + (Number(r.gstAmount) || 0)).toFixed(2);
-      cmds.push(this.padLine(`${r.name} x${r.quantity}`, `${cur}${total}`, w) + '\n');
+      const rate = formatCleanMoney(r.unitPrice);
+      const rowTotal = formatCleanMoney(r.lineTotal);
+      cmds.push(this.padCols(r.name, String(r.quantity), rate, rowTotal, w) + '\n');
     }
 
     cmds.push(
       dash,
-      this.padLine('Subtotal', `${cur}${(Number(bill.subtotal) || 0).toFixed(2)}`, w) + '\n',
-      this.padLine('GST', `${cur}${(Number(bill.totalGst) || 0).toFixed(2)}`, w) + '\n',
+      `Total Items: ${items.length}\n`,
+      `Total Quantity: ${totalQty}\n`,
+      dash,
+      this.padLine('Sub Total', `${curPrefix}${formatCleanMoney(bill.subtotal)}`, w) + '\n',
     );
 
+    if (Number(bill.totalGst) > 0) {
+      cmds.push(this.padLine('GST', `${curPrefix}${formatCleanMoney(bill.totalGst)}`, w) + '\n');
+    }
+
     if (Number(bill.discountAmount) > 0) {
-      cmds.push(this.padLine('Discount', `-${cur}${Number(bill.discountAmount).toFixed(2)}`, w) + '\n');
+      cmds.push(this.padLine('Discount', `-${curPrefix}${formatCleanMoney(bill.discountAmount)}`, w) + '\n');
     }
 
     cmds.push(
       dash,
-      0x1b, 0x45, 0x01, 0x1d, 0x21, 0x01,
-      this.padLine('GRAND TOTAL', `${cur}${(Number(bill.grandTotal) || 0).toFixed(2)}`, w) + '\n',
-      0x1d, 0x21, 0x00, 0x1b, 0x45, 0x00,
+      0x1b, 0x61, 0x01, 0x1b, 0x45, 0x01, 0x1d, 0x21, 0x01,
+      `Total ${curPrefix}${formatCleanMoney(bill.grandTotal)}\n`,
+      0x1d, 0x21, 0x00, 0x1b, 0x45, 0x00, 0x1b, 0x61, 0x00,
       dash,
+    );
+
+    if (isPaid) {
+      cmds.push(
+        this.padLine('Mode of Payment', modeText, w) + '\n',
+        this.padLine('Received', `${curPrefix}${formatCleanMoney(receivedTotal)}`, w) + '\n',
+        0x1b, 0x45, 0x01,
+        this.padLine('Status', 'PAID', w) + '\n',
+        0x1b, 0x45, 0x00,
+        dash,
+      );
+    }
+
+    cmds.push(
       0x1b, 0x61, 0x01,
-      `${settings.invoiceFooter || 'Thank you for dining with us!'}\n`,
+      `${settings.invoiceFooter || 'Thank You! Visit Again!'}\n`,
       0x1b, 0x64, 0x04,
       0x1d, 0x56, 0x42, 0x00,
     );
@@ -526,7 +580,9 @@ export class ThermalPrinterService {
     return String(s ?? '')
       .replace(/&/g, '&amp;')
       .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;');
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
   }
 
   private buildKotHtml(payload: KotPrintPayload, paper: PaperWidth): string {
@@ -601,20 +657,28 @@ export class ThermalPrinterService {
 
   private buildBillHtml(bill: any, paper: PaperWidth): string {
     const settings = this.appSettings.snapshot;
-    const cur = settings.currencySymbol || '₹';
+    const branch = this.resolveBillBranch(bill);
+    const cur = (settings.currencySymbol || '').trim();
+    const curPrefix = cur ? `${cur} ` : '';
     const isParcel = bill.orderType === 'parcel' || !bill.tableId;
+    const { isPaid, modeText, receivedTotal } = getBillPaymentDetails(bill);
     const tableNum = bill.tableId?.tableNumber || '-';
-    const widthMm = paper === '58mm' ? '54mm' : '76mm';
+    const widthMm = paper === '58mm' ? '54mm' : '74mm';
     const logoSrc = this.logoPrintDataUrl || (typeof document !== 'undefined' ? new URL(this.logoUrl, document.baseURI).href : this.logoUrl);
     const items = Array.isArray(bill.items) ? bill.items : [];
+    const totalQty = getBillTotalQuantity(bill);
+    const createdOn = formatReceiptTimestamp(bill.createdAt);
 
     const rowsHtml = items
       .map((r: any) => {
-        const line = ((Number(r.lineTotal) || 0) + (Number(r.gstAmount) || 0)).toFixed(2);
+        const rate = formatCleanMoney(r.unitPrice);
+        const total = formatCleanMoney(r.lineTotal);
         return `
           <tr>
-            <td>${this.escapeHtml(r.name)}<br><small>${r.quantity} x ${this.escapeHtml(cur)}${Number(r.unitPrice).toFixed(2)}</small></td>
-            <td class="amt">${this.escapeHtml(cur)}${line}</td>
+            <td class="col-name">${this.escapeHtml(r.name)}</td>
+            <td class="num">${this.escapeHtml(r.quantity)}</td>
+            <td class="num">${this.escapeHtml(rate)}</td>
+            <td class="num">${this.escapeHtml(total)}</td>
           </tr>`;
       })
       .join('');
@@ -623,50 +687,136 @@ export class ThermalPrinterService {
 <html>
 <head>
   <meta charset="utf-8">
-  <title>Invoice - ${this.escapeHtml(bill.invoiceNumber || '')}</title>
+  <title>Bill - ${this.escapeHtml(bill.invoiceNumber || '')}</title>
   <style>
-    @page { margin: 3mm; }
-    body { font-family: 'Courier New', monospace; width: ${widthMm}; margin: 0 auto; color: #000; font-size: 12px; }
+    @page { margin: 4mm; }
+    * { box-sizing: border-box; }
+    body {
+      font-family: Arial, 'Noto Sans Devanagari', Helvetica, sans-serif;
+      width: ${widthMm};
+      margin: 0 auto;
+      color: #000;
+      font-size: 12.5px;
+      line-height: 1.4;
+    }
     .center { text-align: center; }
-    .hdr { border-bottom: 1px dashed #000; padding-bottom: 6px; margin-bottom: 6px; }
-    .logo { display: block; width: 64px; height: 64px; margin: 0 auto 4px; border-radius: 50%; object-fit: cover; }
-    .title { font-size: 14px; font-weight: 700; }
-    .type-box { display: inline-block; border: 2px solid #000; padding: 2px 8px; font-weight: 700; font-size: 12px; margin-top: 4px; }
-    .meta { font-size: 11px; line-height: 1.5; border-bottom: 1px dashed #000; padding-bottom: 6px; margin-bottom: 6px; }
-    table { width: 100%; border-collapse: collapse; }
-    th { text-align: left; border-bottom: 1px solid #000; padding: 3px 0; font-size: 11px; }
-    th.amt, td.amt { text-align: right; vertical-align: top; font-weight: 700; }
-    td { padding: 4px 4px 4px 0; border-bottom: 1px dotted #aaa; font-size: 12px; }
-    .totals { border-top: 1px dashed #000; margin-top: 6px; padding-top: 6px; font-size: 12px; }
-    .row { display: flex; justify-content: space-between; margin: 2px 0; }
-    .grand { font-size: 15px; font-weight: 700; border-top: 1px solid #000; border-bottom: 1px solid #000; padding: 4px 0; margin-top: 4px; }
-    .ftr { margin-top: 8px; padding-top: 6px; border-top: 1px dashed #000; text-align: center; font-size: 11px; }
+    .logo {
+      display: block;
+      width: 68px;
+      height: 68px;
+      margin: 0 auto 8px;
+      border-radius: 50%;
+      object-fit: cover;
+    }
+    .title { font-size: 18px; font-weight: 700; margin-bottom: 2px; }
+    .branch-line { font-size: 12px; color: #111; margin: 2px 0; }
+    .rule { border-top: 1.5px solid #000; margin: 8px 0; }
+    .meta { font-size: 12.5px; line-height: 1.55; }
+    table { width: 100%; border-collapse: collapse; margin-top: 6px; }
+    thead tr { border-top: 1.5px solid #000; border-bottom: 1.5px solid #000; }
+    th {
+      text-align: left;
+      padding: 4px 2px;
+      font-size: 12px;
+      font-weight: 700;
+    }
+    th.num, td.num { text-align: right; white-space: nowrap; }
+    td { padding: 4px 2px; font-size: 12.5px; vertical-align: top; }
+    td.col-name { word-break: break-word; padding-right: 6px; }
+    .counts { margin-top: 6px; font-size: 12.5px; line-height: 1.5; }
+    .sum-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 13px;
+      padding: 2px 0;
+    }
+    .sub-row { justify-content: flex-end; gap: 28px; }
+    .total-banner {
+      text-align: center;
+      font-size: 20px;
+      font-weight: 800;
+      padding: 4px 0;
+    }
+    .pay-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 13px;
+      padding: 2px 0;
+    }
+    .paid-tag {
+      border: 1.5px solid #000;
+      padding: 1px 8px;
+      font-size: 12px;
+      font-weight: 800;
+      letter-spacing: 1.5px;
+    }
+    .ftr {
+      margin-top: 10px;
+      text-align: center;
+      font-size: 12.5px;
+      font-weight: 500;
+    }
   </style>
 </head>
 <body>
-  <div class="hdr center">
+  <div class="center">
     <img class="logo" src="${this.escapeHtml(logoSrc)}" alt="Logo">
     <div class="title">${this.escapeHtml(settings.restaurantName || 'Restaurant POS')}</div>
-    <div>TAX INVOICE</div>
-    ${isParcel ? '<div class="type-box">PARCEL / TAKEAWAY</div>' : ''}
+    ${branch?.address ? `<div class="branch-line">${this.escapeHtml(branch.address)}</div>` : ''}
+    ${branch?.gstNumber ? `<div class="branch-line">GST Number:<br>${this.escapeHtml(branch.gstNumber)}</div>` : ''}
+    ${branch?.phone ? `<div class="branch-line">Phone Number: ${this.escapeHtml(branch.phone)}</div>` : ''}
   </div>
+
+  <div class="rule"></div>
+
   <div class="meta">
-    <div><strong>Inv #:</strong> ${this.escapeHtml(bill.invoiceNumber || '')}</div>
-    <div><strong>Order #:</strong> ${this.escapeHtml(bill.orderId?.orderNumber || '')}</div>
-    ${isParcel ? '<div><strong>Type:</strong> Parcel (Takeaway)</div>' : `<div><strong>Table:</strong> ${this.escapeHtml(tableNum)}</div>`}
-    <div><strong>Date:</strong> ${this.escapeHtml(new Date(bill.createdAt || Date.now()).toLocaleString())}</div>
+    <div>Bill No: ${this.escapeHtml(bill.invoiceNumber || '')}</div>
+    <div>Created On: ${this.escapeHtml(createdOn)}</div>
+    <div>Bill To: ${isParcel ? 'Parcel Sale' : this.escapeHtml(`Table ${tableNum}`)}</div>
   </div>
+
   <table>
-    <thead><tr><th>Item</th><th class="amt">Amount</th></tr></thead>
+    <thead>
+      <tr>
+        <th>Item Name</th>
+        <th class="num">Qty</th>
+        <th class="num">Rate</th>
+        <th class="num">Total</th>
+      </tr>
+    </thead>
     <tbody>${rowsHtml}</tbody>
   </table>
-  <div class="totals">
-    <div class="row"><span>Subtotal</span><span>${this.escapeHtml(cur)}${(Number(bill.subtotal) || 0).toFixed(2)}</span></div>
-    <div class="row"><span>GST</span><span>${this.escapeHtml(cur)}${(Number(bill.totalGst) || 0).toFixed(2)}</span></div>
-    ${Number(bill.discountAmount) > 0 ? `<div class="row"><span>Discount</span><span>-${this.escapeHtml(cur)}${Number(bill.discountAmount).toFixed(2)}</span></div>` : ''}
-    <div class="row grand"><span>GRAND TOTAL</span><span>${this.escapeHtml(cur)}${(Number(bill.grandTotal) || 0).toFixed(2)}</span></div>
+
+  <div class="counts">
+    <div>Total Items: ${items.length}</div>
+    <div>Total Quantity: ${totalQty}</div>
   </div>
-  <div class="ftr">${this.escapeHtml(settings.invoiceFooter || 'Thank you for dining with us!')}</div>
+
+  <div class="rule"></div>
+
+  <div class="sum-row sub-row">
+    <span>Sub Total</span>
+    <span>${this.escapeHtml(curPrefix + formatCleanMoney(bill.subtotal))}</span>
+  </div>
+  ${Number(bill.totalGst) > 0 ? `<div class="sum-row sub-row"><span>GST</span><span>${this.escapeHtml(curPrefix + formatCleanMoney(bill.totalGst))}</span></div>` : ''}
+  ${Number(bill.discountAmount) > 0 ? `<div class="sum-row sub-row"><span>Discount</span><span>-${this.escapeHtml(curPrefix + formatCleanMoney(bill.discountAmount))}</span></div>` : ''}
+
+  <div class="rule"></div>
+
+  <div class="total-banner">Total ${this.escapeHtml(curPrefix + formatCleanMoney(bill.grandTotal))}</div>
+
+  <div class="rule"></div>
+
+  ${isPaid ? `
+    <div class="pay-row"><span>Mode of Payment</span><span>${this.escapeHtml(modeText)}</span></div>
+    <div class="pay-row"><span>Received</span><span>${this.escapeHtml(curPrefix + formatCleanMoney(receivedTotal))}</span></div>
+    <div class="pay-row" style="margin-top:4px"><span>Status</span><span class="paid-tag">PAID</span></div>
+    <div class="rule"></div>
+  ` : ''}
+
+  <div class="ftr">${this.escapeHtml(settings.invoiceFooter || 'Thank You! Visit Again!')}</div>
 </body>
 </html>`;
   }

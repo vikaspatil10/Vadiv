@@ -1,122 +1,126 @@
-import { Component, OnInit, OnDestroy, ChangeDetectionStrategy, ChangeDetectorRef } from '@angular/core';
-import { FormBuilder, FormGroup, Validators } from '@angular/forms';
+import { Component, OnInit, ChangeDetectionStrategy, DestroyRef, computed, inject, signal } from '@angular/core';
+import { DecimalPipe } from '@angular/common';
+import { FormBuilder, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { ActivatedRoute } from '@angular/router';
-import { MatDialog } from '@angular/material/dialog';
-import { MatSnackBar } from '@angular/material/snack-bar';
-import { Subscription } from 'rxjs';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { ButtonModule } from 'primeng/button';
+import { CardModule } from 'primeng/card';
+import { DialogService } from 'primeng/dynamicdialog';
+import { InputTextModule } from 'primeng/inputtext';
+import { SelectModule } from 'primeng/select';
+import { TableModule } from 'primeng/table';
 import { BillingService } from '../billing.service';
 import { SocketService } from '../../../core/services/socket.service';
 import { AppSettingsService } from '../../../core/services/app-settings.service';
 import { ThermalPrinterService } from '../../../core/services/thermal-printer.service';
+import { ToastService } from '../../../core/services/toast.service';
 import { PrinterSettingsDialogComponent } from '../../../shared/components/printer-settings-dialog/printer-settings-dialog.component';
+import { LoadingSpinnerComponent } from '../../../shared/components/loading-spinner/loading-spinner.component';
+import { StatusBadgeComponent } from '../../../shared/components/status-badge/status-badge.component';
+import { getBillPaymentDetails } from '../../../core/utils/bill-display.helper';
 
 @Component({
   selector: 'app-bill',
+  standalone: true,
+  imports: [
+    DecimalPipe,
+    ReactiveFormsModule,
+    ButtonModule,
+    CardModule,
+    InputTextModule,
+    SelectModule,
+    TableModule,
+    LoadingSpinnerComponent,
+    StatusBadgeComponent,
+  ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './bill.component.html',
   styleUrls: ['./bill.component.scss'],
 })
-export class BillComponent implements OnInit, OnDestroy {
-  bill: any = null;
-  paying = false;
-  printing = false;
-  restaurantName = 'Restaurant POS';
-  currencySymbol = '';
-  invoiceFooter = 'Thank you for dining with us!';
-  billCols = ['name', 'qty', 'price', 'gst', 'total'];
-  payForm!: FormGroup;
-  private sub!: Subscription;
-  private settingsSub?: Subscription;
+export class BillComponent implements OnInit {
+  private readonly billingService = inject(BillingService);
+  private readonly socketService = inject(SocketService);
+  private readonly printer = inject(ThermalPrinterService);
+  private readonly dialog = inject(DialogService);
+  private readonly route = inject(ActivatedRoute);
+  private readonly fb = inject(FormBuilder);
+  private readonly toast = inject(ToastService);
+  private readonly appSettings = inject(AppSettingsService);
+  private readonly destroyRef = inject(DestroyRef);
 
-  constructor(
-    private billingService: BillingService,
-    private socketService: SocketService,
-    private printer: ThermalPrinterService,
-    private dialog: MatDialog,
-    private route: ActivatedRoute,
-    private fb: FormBuilder,
-    private snack: MatSnackBar,
-    private cdr: ChangeDetectorRef,
-    private appSettings: AppSettingsService,
-  ) {}
+  readonly bill = signal<any>(null);
+  readonly paying = signal(false);
+  readonly printing = signal(false);
+  readonly paymentSummary = computed(() => getBillPaymentDetails(this.bill()));
+  readonly restaurantName = this.appSettings.restaurantName;
+  readonly currencySymbol = this.appSettings.currencySymbol;
+  readonly invoiceFooter = this.appSettings.invoiceFooter;
+  readonly paymentMethods = [
+    { label: 'Cash', value: 'cash' },
+    { label: 'Card', value: 'card' },
+    { label: 'UPI', value: 'upi' },
+  ];
+
+  readonly payForm: FormGroup = this.fb.group({
+    method: ['cash', Validators.required],
+    amount: [null, [Validators.required, Validators.min(0.01)]],
+  });
 
   ngOnInit(): void {
-    this.applySettings(this.appSettings.snapshot);
-    this.settingsSub = this.appSettings.settings$.subscribe(settings => {
-      this.applySettings(settings);
-      this.cdr.markForCheck();
-    });
-    this.payForm = this.fb.group({
-      method: ['cash', Validators.required],
-      amount: [null, [Validators.required, Validators.min(0.01)]],
-    });
-
     const id = this.route.snapshot.paramMap.get('id');
     if (id) this.loadBill(id);
 
-    this.sub = this.socketService.onBillingCompleted().subscribe(() => {
+    this.socketService.onBillingCompleted().pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => {
       if (id) this.loadBill(id);
     });
   }
 
   loadBill(id: string): void {
     this.billingService.getBill(id).subscribe(res => {
-      this.bill = res.data;
-      this.cdr.markForCheck();
+      this.bill.set(res.data);
     });
   }
 
   pay(): void {
-    if (this.paying || this.payForm.invalid) return;
-    this.paying = true;
+    const b = this.bill();
+    if (!b || this.paying() || this.payForm.invalid) return;
+    this.paying.set(true);
     const { method, amount } = this.payForm.value;
-    this.billingService.recordPayment(this.bill._id, [{ method, amount }]).subscribe({
+    this.billingService.recordPayment(b._id, [{ method, amount }]).subscribe({
       next: res => {
-        this.bill = (res as any).data;
-        this.paying = false;
-        this.snack.open('Payment recorded', 'OK', { duration: 3000 });
-        this.cdr.markForCheck();
+        this.bill.set((res as any).data);
+        this.paying.set(false);
+        this.toast.success('Payment recorded');
       },
       error: err => {
-        this.paying = false;
-        this.snack.open(err.userMessage || 'Payment failed', 'OK', { duration: 4000 });
-        this.cdr.markForCheck();
+        this.paying.set(false);
+        this.toast.error(err.userMessage || 'Payment failed');
       },
     });
   }
 
   openPrinterSetup(): void {
     this.dialog.open(PrinterSettingsDialogComponent, {
+      header: 'Thermal Printer Setup (This Device)',
       width: '460px',
-      maxWidth: 'calc(100vw - 32px)',
+      modal: true,
+      dismissableMask: true,
     });
   }
 
   async printReceipt(): Promise<void> {
-    if (!this.bill || this.printing) return;
-    this.printing = true;
-    this.cdr.markForCheck();
+    const b = this.bill();
+    if (!b || this.printing()) return;
+    this.printing.set(true);
     try {
-      await this.printer.printBill(this.bill);
+      await this.printer.printBill(b);
       if (this.printer.snapshot.mode !== 'browser') {
-        this.snack.open('Receipt sent to printer', 'OK', { duration: 2000 });
+        this.toast.success('Receipt sent to printer');
       }
     } catch (err: any) {
-      this.snack.open(err?.message || 'Print failed — check Printer Setup', 'OK', { duration: 4000 });
+      this.toast.error(err?.message || 'Print failed — check Printer Setup');
     } finally {
-      this.printing = false;
-      this.cdr.markForCheck();
+      this.printing.set(false);
     }
-  }
-
-  ngOnDestroy(): void {
-    this.sub?.unsubscribe();
-    this.settingsSub?.unsubscribe();
-  }
-
-  private applySettings(settings: { restaurantName: string; currencySymbol: string; invoiceFooter: string }): void {
-    this.restaurantName = settings.restaurantName;
-    this.currencySymbol = settings.currencySymbol ?? '';
-    this.invoiceFooter = settings.invoiceFooter;
   }
 }

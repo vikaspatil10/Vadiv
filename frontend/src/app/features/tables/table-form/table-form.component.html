@@ -1,24 +1,26 @@
-<h2 mat-dialog-title>{{ data ? 'Edit' : 'Add' }} Table</h2>
-<mat-dialog-content>
-  <form [formGroup]="form" class="table-form">
-    <mat-form-field appearance="outline">
-      <mat-label>Table Number</mat-label>
-      <input matInput formControlName="tableNumber">
-    </mat-form-field>
-    <mat-form-field appearance="outline">
-      <mat-label>Capacity</mat-label>
-      <input matInput type="number" formControlName="capacity">
-    </mat-form-field>
-    <mat-form-field appearance="outline">
-      <mat-label>Section</mat-label>
-      <input matInput formControlName="section">
-    </mat-form-field>
-  </form>
-</mat-dialog-content>
-<mat-dialog-actions align="end">
-  <button mat-button [disabled]="saving" (click)="dialogRef.close()">Cancel</button>
-  <button mat-raised-button color="primary" [disabled]="form.invalid || saving" (click)="save()">
-    <mat-spinner *ngIf="saving" diameter="18" class="btn-spinner"></mat-spinner>
-    {{ saving ? 'Saving…' : 'Save' }}
-  </button>
-</mat-dialog-actions>
+<form [formGroup]="form" class="p-dialog-fields table-form" (ngSubmit)="save()">
+  <div class="p-field">
+    <label class="p-field-label" for="tableNumber">Table Number</label>
+    <input id="tableNumber" pInputText pSize="small" formControlName="tableNumber" class="p-input-full" />
+  </div>
+
+  <div class="p-field">
+    <label class="p-field-label" for="tableCapacity">Capacity</label>
+    <input id="tableCapacity" pInputText pSize="small" type="number" formControlName="capacity" class="p-input-full" />
+  </div>
+
+  <div class="p-field">
+    <label class="p-field-label" for="tableSection">Section</label>
+    <input id="tableSection" pInputText pSize="small" formControlName="section" class="p-input-full" />
+  </div>
+</form>
+
+<div class="p-dialog-actions">
+  <p-button label="Cancel" [text]="true" size="small" [disabled]="saving()" (onClick)="dialogRef.close()" />
+  <p-button
+    [label]="saving() ? 'Saving…' : 'Save'"
+    size="small"
+    [loading]="saving()"
+    [disabled]="form.invalid || saving()"
+    (onClick)="save()" />
+</div>

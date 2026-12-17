@@ -1,131 +1,145 @@
 <div class="order-page">
-  <!-- Mobile-First Action Bar: New Order + Compact Filter Toggle -->
   <div class="controls-bar">
-    <div class="mobile-top-row">
-      <button mat-raised-button color="primary" class="new-order-btn" routerLink="/orders/new">
-        <mat-icon>add</mat-icon> New Order
-      </button>
-
-      <button type="button" class="mobile-filter-toggle"
-        [class.has-filter]="activeFilterCount > 0"
-        (click)="toggleMobileFilters()"
-        [attr.aria-expanded]="mobileFiltersOpen">
-        <mat-icon>filter_list</mat-icon>
-        <span>Filter{{ activeFilterCount ? ' (' + activeFilterCount + ')' : '' }}</span>
-        <mat-icon class="chevron">{{ mobileFiltersOpen ? 'expand_less' : 'expand_more' }}</mat-icon>
-      </button>
-    </div>
-
-    <!-- Compact Filters (always inline on tablet/desktop; expandable on mobile) -->
-    <div class="filters-drawer" [class.mobile-open]="mobileFiltersOpen">
-      <div class="filter-chips-group">
-        <button type="button" class="filter-pill" [class.active]="statusFilter === ''" (click)="setStatusFilter('')">
-          All ({{ orders.length }})
-        </button>
-        <button type="button" class="filter-pill pending-pill" [class.active]="statusFilter === 'active'" (click)="setStatusFilter('active')">
-          <span class="dot pending-dot"></span> Pending ({{ activeCount }})
-        </button>
-        <button type="button" class="filter-pill completed-pill" [class.active]="statusFilter === 'completed'" (click)="setStatusFilter('completed')">
-          <span class="dot completed-dot"></span> Completed ({{ completedCount }})
-        </button>
-        <button type="button" class="filter-pill" [class.active]="statusFilter === 'cancelled'" (click)="setStatusFilter('cancelled')">
-          Cancelled ({{ cancelledCount }})
-        </button>
-      </div>
-
-      <div class="type-toggle-group" role="group" aria-label="Order type filter">
-        <button type="button" class="type-pill" [class.active]="orderTypeFilter === ''" (click)="setOrderTypeFilter('')">
-          All Types
-        </button>
-        <button type="button" class="type-pill" [class.active]="orderTypeFilter === 'dine_in'" (click)="setOrderTypeFilter('dine_in')">
-          Dine-In
-        </button>
-        <button type="button" class="type-pill" [class.active]="orderTypeFilter === 'parcel'" (click)="setOrderTypeFilter('parcel')">
-          Parcel
-        </button>
-      </div>
-
-      <button *ngIf="activeFilterCount > 0" type="button" class="clear-filters-btn" (click)="clearFilters()">
-        Reset
-      </button>
-    </div>
-  </div>
-
-  <app-loading-spinner *ngIf="loading"></app-loading-spinner>
-
-  <!-- Order cards grid (Pending always sorted first) -->
-  <div class="order-grid" *ngIf="!loading">
-    <mat-card *ngFor="let order of filteredOrders; trackBy: trackById"
-      class="order-card"
-      [style.border-top]="'5px solid ' + statusColor(order.status)"
-      [style.background-color]="statusCardBg(order.status)"
-      [class.clickable-card]="isActiveOrder(order)"
-      (click)="openOrder(order)">
-
-      <!-- Header -->
-      <div class="order-card-header">
-        <span class="order-num">{{ order.orderNumber }}</span>
-        <div class="order-target">
-          <app-status-badge *ngIf="order.orderType === 'parcel' || !order.tableId" status="parcel"></app-status-badge>
-          <span *ngIf="order.orderType !== 'parcel' && order.tableId" class="table-tag">
-            <mat-icon class="table-icon">table_restaurant</mat-icon>
-            <span>{{ formatTableLabel(order.tableId) }}</span>
+    <div class="filters-row">
+      <p-select
+        [ngModel]="statusFilter()"
+        (ngModelChange)="setStatusFilter($event)"
+        [options]="statusFilterOptions()"
+        optionLabel="label"
+        optionValue="value"
+        size="small"
+        appendTo="body"
+        styleClass="filter-select status-select"
+        ariaLabel="Filter by order status">
+        <ng-template #selectedItem let-opt>
+          @if (opt) {
+            <span class="select-opt">
+              @if (opt.dot) {
+                <span class="status-dot" [style.background]="opt.dot"></span>
+              }
+              <span>{{ opt.label }}</span>
+            </span>
+          }
+        </ng-template>
+        <ng-template #item let-opt>
+          <span class="select-opt">
+            @if (opt.dot) {
+              <span class="status-dot" [style.background]="opt.dot"></span>
+            }
+            <span>{{ opt.label }}</span>
           </span>
-        </div>
-      </div>
+        </ng-template>
+      </p-select>
 
-      <!-- Items (no inner trap scrollbars) -->
-      <div class="order-items-box">
-        <ng-container *ngFor="let item of order.items">
-          <div *ngIf="item.status !== 'cancelled'" class="order-item-line">
-            <strong>{{ item.quantity }}×</strong> {{ item.menuItemSnapshot?.name }}
-            <span *ngIf="item.specialInstructions" class="item-note"> — {{ item.specialInstructions }}</span>
+      <p-select
+        [ngModel]="orderTypeFilter()"
+        (ngModelChange)="setOrderTypeFilter($event)"
+        [options]="orderTypeOptions"
+        optionLabel="label"
+        optionValue="value"
+        size="small"
+        appendTo="body"
+        styleClass="filter-select type-select"
+        ariaLabel="Filter by order type" />
+
+      @if (activeFilterCount() > 0) {
+        <p-button
+          label="Reset"
+          icon="pi pi-filter-slash"
+          [text]="true"
+          size="small"
+          styleClass="reset-btn"
+          (onClick)="clearFilters()" />
+      }
+    </div>
+
+    <div class="action-row">
+      <p-button label="New Order" icon="pi pi-plus" size="small" styleClass="new-order-btn" routerLink="/orders/new" />
+    </div>
+  </div>
+
+  @if (loading()) {
+    <app-loading-spinner></app-loading-spinner>
+  } @else {
+    <div class="order-grid">
+      @for (order of filteredOrders(); track order._id) {
+        <p-card
+          styleClass="order-card {{ isActiveOrder(order) ? 'clickable-card' : '' }}"
+          [style]="{ 'border-top': '5px solid ' + statusColor(order.status), 'background-color': statusCardBg(order.status) }"
+          (click)="openOrder(order)">
+
+          <div class="order-card-header">
+            <span class="order-num">{{ order.orderNumber }}</span>
+            <div class="order-target">
+              @if (order.orderType === 'parcel' || !order.tableId) {
+                <app-status-badge status="parcel"></app-status-badge>
+              } @else {
+                <span class="table-tag">
+                  <i class="pi pi-objects-column table-icon"></i>
+                  <span>{{ formatTableLabel(order.tableId) }}</span>
+                </span>
+              }
+            </div>
           </div>
-        </ng-container>
+
+          <div class="order-items-box">
+            @for (item of order.items; track item._id || $index) {
+              @if (item.status !== 'cancelled') {
+                <div class="order-item-line">
+                  <strong>{{ item.quantity }}×</strong> {{ item.menuItemSnapshot?.name }}
+                  @if (item.specialInstructions) {
+                    <span class="item-note"> — {{ item.specialInstructions }}</span>
+                  }
+                </div>
+              }
+            }
+          </div>
+
+          <div class="order-actions">
+            @if (isActiveOrder(order)) {
+              <p-button label="Add Items" icon="pi pi-plus-circle" size="small" [outlined]="true"
+                (onClick)="openOrder(order); $event.stopPropagation()" />
+            }
+
+            @if (canPrintKot() && order.status !== 'cancelled') {
+              <p-button label="Print KOT" icon="pi pi-print" size="small" [outlined]="true"
+                (onClick)="printKot(order, $event)" />
+            }
+
+            @if (canBill() && order.status !== 'cancelled') {
+              <p-button label="Bill" icon="pi pi-receipt" size="small"
+                (onClick)="generateBill(order, $event)" />
+            }
+
+            @if (canCancel(order)) {
+              <p-button [label]="cancellingId() === order._id ? 'Cancelling…' : 'Cancel'" icon="pi pi-times"
+                size="small" severity="danger" [outlined]="true"
+                [loading]="cancellingId() === order._id"
+                [disabled]="cancellingId() === order._id"
+                (onClick)="cancelOrder(order, $event)" />
+            }
+          </div>
+
+          <div class="order-card-footer">
+            <app-status-badge [status]="order.status"></app-status-badge>
+            <span class="meta-item">
+              <i class="pi pi-user"></i>
+              {{ order.waiterId?.name || 'Staff' }}
+            </span>
+            <span class="meta-item">
+              <i class="pi pi-clock"></i>
+              {{ order.createdAt | date:'HH:mm' }}
+            </span>
+          </div>
+        </p-card>
+      }
+    </div>
+
+    @if (filteredOrders().length === 0) {
+      <div class="empty-orders">
+        <i class="pi pi-receipt"></i>
+        <p>No orders found</p>
       </div>
-
-      <!-- Clear Action Buttons -->
-      <mat-card-actions class="order-actions">
-        <button *ngIf="isActiveOrder(order)" mat-stroked-button color="primary"
-          (click)="openOrder(order); $event.stopPropagation()">
-          <mat-icon>add_circle_outline</mat-icon> Add Items
-        </button>
-
-        <button *ngIf="canPrintKot && order.status !== 'cancelled'" mat-stroked-button color="primary"
-          (click)="printKot(order, $event)">
-          <mat-icon>print</mat-icon> Print KOT
-        </button>
-
-        <button *ngIf="canBill && order.status !== 'cancelled'"
-          mat-raised-button color="primary" class="bill-btn" (click)="generateBill(order, $event)">
-          <mat-icon>receipt</mat-icon> Bill
-        </button>
-
-        <button *ngIf="canCancel(order)" mat-stroked-button color="warn" class="cancel-btn"
-          [disabled]="cancellingId === order._id"
-          (click)="cancelOrder(order, $event)">
-          <mat-spinner *ngIf="cancellingId === order._id" diameter="16" class="btn-spinner"></mat-spinner>
-          <mat-icon *ngIf="cancellingId !== order._id">close</mat-icon>
-          {{ cancellingId === order._id ? 'Cancelling…' : 'Cancel' }}
-        </button>
-      </mat-card-actions>
-
-      <div class="order-card-footer">
-        <app-status-badge [status]="order.status"></app-status-badge>
-        <span class="meta-item">
-          <mat-icon>person</mat-icon>
-          {{ order.waiterId?.name || 'Staff' }}
-        </span>
-        <span class="meta-item">
-          <mat-icon>schedule</mat-icon>
-          {{ order.createdAt | date:'HH:mm' }}
-        </span>
-      </div>
-    </mat-card>
-  </div>
-
-  <div *ngIf="!loading && filteredOrders.length === 0" class="empty-orders">
-    <mat-icon>receipt_long</mat-icon>
-    <p>No orders found</p>
-  </div>
+    }
+  }
 </div>

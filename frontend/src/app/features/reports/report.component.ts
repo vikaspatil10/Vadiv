@@ -1,7 +1,14 @@
-import { Component, OnInit, ChangeDetectionStrategy, ChangeDetectorRef } from '@angular/core';
-import { FormBuilder, FormGroup } from '@angular/forms';
+import { Component, OnInit, ChangeDetectionStrategy, computed, inject, signal } from '@angular/core';
+import { DecimalPipe } from '@angular/common';
+import { FormBuilder, FormGroup, ReactiveFormsModule } from '@angular/forms';
+import { ButtonModule } from 'primeng/button';
+import { CardModule } from 'primeng/card';
+import { DatePickerModule } from 'primeng/datepicker';
+import { SelectModule } from 'primeng/select';
+import { TableModule } from 'primeng/table';
 import { ReportService } from './report.service';
 import { AppSettingsService } from '../../core/services/app-settings.service';
+import { LoadingSpinnerComponent } from '../../shared/components/loading-spinner/loading-spinner.component';
 
 interface DayWiseRevenue {
   date: string;
@@ -17,18 +24,42 @@ interface SalesSummaryData {
 
 @Component({
   selector: 'app-report',
+  standalone: true,
+  imports: [
+    DecimalPipe,
+    ReactiveFormsModule,
+    ButtonModule,
+    CardModule,
+    DatePickerModule,
+    SelectModule,
+    TableModule,
+    LoadingSpinnerComponent,
+  ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './reports.html',
+  styleUrls: ['./report.component.scss'],
 })
 export class ReportComponent implements OnInit {
-  form!: FormGroup;
-  rows: any[] = [];
-  columns: string[] = [];
-  summary: SalesSummaryData | null = null;
-  currencySymbol = '₹';
-  loaded = false;
-  loading = false;
-  exporting: 'pdf' | 'xlsx' | null = null;
+  private readonly fb = inject(FormBuilder);
+  private readonly reportService = inject(ReportService);
+  private readonly appSettings = inject(AppSettingsService);
+
+  readonly reportTypeOptions = [
+    { label: 'Sales Summary', value: 'sales-summary' },
+    { label: 'Item Sales', value: 'item-sales' },
+    { label: 'Payment Methods', value: 'payment-methods' },
+    { label: 'Cancelled Orders', value: 'cancelled-orders' },
+    { label: 'Tax / GST', value: 'tax' },
+  ];
+
+  readonly form: FormGroup = this.fb.group({ reportType: ['sales-summary'], from: [null], to: [null] });
+  readonly rows = signal<any[]>([]);
+  readonly columns = signal<string[]>([]);
+  readonly summary = signal<SalesSummaryData | null>(null);
+  readonly currencySymbol = computed(() => this.appSettings.currencySymbol() || '₹');
+  readonly loaded = signal(false);
+  readonly loading = signal(false);
+  readonly exporting = signal<'pdf' | 'xlsx' | null>(null);
 
   get isSalesSummary(): boolean {
     return this.form?.get('reportType')?.value === 'sales-summary';
@@ -42,19 +73,7 @@ export class ReportComponent implements OnInit {
     return `${f} to ${t}`;
   }
 
-  constructor(
-    private fb: FormBuilder,
-    private reportService: ReportService,
-    private appSettings: AppSettingsService,
-    private cdr: ChangeDetectorRef,
-  ) {}
-
   ngOnInit(): void {
-    this.form = this.fb.group({ reportType: ['sales-summary'], from: [''], to: [''] });
-    this.appSettings.settings$.subscribe(s => {
-      this.currencySymbol = s.currencySymbol || '₹';
-      this.cdr.markForCheck();
-    });
     this.load();
   }
 
@@ -68,6 +87,7 @@ export class ReportComponent implements OnInit {
   }
 
   private formatDate(value: Date | string): string {
+    if (!value) return '';
     if (typeof value === 'string') return value;
     const year = value.getFullYear();
     const month = String(value.getMonth() + 1).padStart(2, '0');
@@ -80,7 +100,7 @@ export class ReportComponent implements OnInit {
   }
 
   clearDates(): void {
-    this.form.patchValue({ from: '', to: '' });
+    this.form.patchValue({ from: null, to: null });
     this.load();
   }
 
@@ -92,32 +112,28 @@ export class ReportComponent implements OnInit {
     if (to) p['to'] = this.formatDate(to);
 
     if (reportType === 'sales-summary') {
-      this.loading = true;
-      this.cdr.markForCheck();
+      this.loading.set(true);
       this.reportService.getSalesSummary(p).subscribe({
         next: (res: any) => {
           const data = (res.data || {}) as SalesSummaryData;
-          this.summary = {
+          const summaryData: SalesSummaryData = {
             dailyTotal: data.dailyTotal ?? 0,
             monthlyTotal: data.monthlyTotal ?? 0,
             selectedTotal: data.selectedTotal ?? 0,
             dayWise: Array.isArray(data.dayWise) ? data.dayWise : [],
           };
-          this.rows = this.summary.dayWise;
-          this.columns = ['date', 'totalRevenue'];
-          this.loaded = true;
-          this.loading = false;
-          this.cdr.markForCheck();
+          this.summary.set(summaryData);
+          this.rows.set(summaryData.dayWise);
+          this.columns.set(['date', 'totalRevenue']);
+          this.loaded.set(true);
+          this.loading.set(false);
         },
-        error: () => {
-          this.loading = false;
-          this.cdr.markForCheck();
-        },
+        error: () => this.loading.set(false),
       });
       return;
     }
 
-    this.summary = null;
+    this.summary.set(null);
     const reportFns: Record<string, (params: Record<string, string>) => any> = {
       'item-sales': (params) => this.reportService.getItemSales(params),
       'payment-methods': (params) => this.reportService.getPaymentMethods(params),
@@ -128,21 +144,16 @@ export class ReportComponent implements OnInit {
     const obs = reportFns[reportType as string];
     if (!obs) return;
 
-    this.loading = true;
-    this.cdr.markForCheck();
+    this.loading.set(true);
     obs(p).subscribe({
       next: (res: any) => {
         const data = Array.isArray(res.data) ? res.data : (res.data ? [res.data] : []);
-        this.rows = data;
-        this.columns = data.length ? Object.keys(data[0]) : [];
-        this.loaded = true;
-        this.loading = false;
-        this.cdr.markForCheck();
+        this.rows.set(data);
+        this.columns.set(data.length ? Object.keys(data[0]) : []);
+        this.loaded.set(true);
+        this.loading.set(false);
       },
-      error: () => {
-        this.loading = false;
-        this.cdr.markForCheck();
-      },
+      error: () => this.loading.set(false),
     });
   }
 
@@ -171,7 +182,7 @@ export class ReportComponent implements OnInit {
   formatCell(col: string, val: any): string {
     if (val === null || val === undefined) return '—';
     if (['totalRevenue', 'totalAmount', 'taxableAmount', 'gstAmount'].includes(col)) {
-      return `${this.currencySymbol}${Number(val).toFixed(2)}`;
+      return `${this.currencySymbol()}${Number(val).toFixed(2)}`;
     }
     if (col === 'gstRate') {
       return `${(Number(val) * 100).toFixed(0)}%`;
@@ -183,25 +194,20 @@ export class ReportComponent implements OnInit {
   }
 
   exportFile(format: 'pdf' | 'xlsx'): void {
-    if (this.exporting) return;
-    this.exporting = format;
-    this.cdr.markForCheck();
+    if (this.exporting()) return;
+    this.exporting.set(format);
     const params = { ...this.getParams(), format };
     this.reportService.exportReport(params).subscribe({
       next: blob => {
-        this.exporting = null;
+        this.exporting.set(null);
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.href = url;
         a.download = `${this.form.value.reportType}.${format}`;
         a.click();
         URL.revokeObjectURL(url);
-        this.cdr.markForCheck();
       },
-      error: () => {
-        this.exporting = null;
-        this.cdr.markForCheck();
-      },
+      error: () => this.exporting.set(null),
     });
   }
 }

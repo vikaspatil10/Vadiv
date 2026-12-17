@@ -1,16 +1,25 @@
-import { Component, OnInit, OnDestroy, ChangeDetectionStrategy, ChangeDetectorRef } from '@angular/core';
-import { ActivatedRoute, Router } from '@angular/router';
-import { MatSnackBar } from '@angular/material/snack-bar';
-import { MatDialog } from '@angular/material/dialog';
-import { Subscription } from 'rxjs';
+import { Component, OnInit, ChangeDetectionStrategy, DestroyRef, computed, inject, signal } from '@angular/core';
+import { DecimalPipe, TitleCasePipe } from '@angular/common';
+import { FormsModule } from '@angular/forms';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { ButtonModule } from 'primeng/button';
+import { DialogService } from 'primeng/dynamicdialog';
+import { IconFieldModule } from 'primeng/iconfield';
+import { InputIconModule } from 'primeng/inputicon';
+import { InputTextModule } from 'primeng/inputtext';
+import { SelectModule } from 'primeng/select';
 import { v4 as uuidv4 } from 'uuid';
 import { OrderService } from '../order.service';
 import { MenuService, matchesMenuSearch } from '../../menu/menu.service';
 import { TableService } from '../../tables/table.service';
 import { SocketService } from '../../../core/services/socket.service';
 import { AuthService } from '../../../core/services/auth.service';
+import { ToastService } from '../../../core/services/toast.service';
 import { ConfirmDialogComponent } from '../../../shared/components/confirm-dialog/confirm-dialog.component';
 import { KotPrintDialogComponent } from '../../../shared/components/kot-print-dialog/kot-print-dialog.component';
+import { LoadingSpinnerComponent } from '../../../shared/components/loading-spinner/loading-spinner.component';
+import { StatusBadgeComponent } from '../../../shared/components/status-badge/status-badge.component';
 
 interface CartItem {
   menuItemId: string;
@@ -23,71 +32,109 @@ interface CartItem {
   showNote?: boolean;
 }
 
+const ACTIVE_STATUSES = ['pending', 'accepted', 'preparing', 'ready', 'served'];
+
 @Component({
   selector: 'app-order-entry',
+  standalone: true,
+  imports: [
+    DecimalPipe,
+    TitleCasePipe,
+    FormsModule,
+    RouterLink,
+    ButtonModule,
+    IconFieldModule,
+    InputIconModule,
+    InputTextModule,
+    SelectModule,
+    LoadingSpinnerComponent,
+    StatusBadgeComponent,
+  ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './order-entry.component.html',
   styleUrls: ['./order-entry.component.scss'],
 })
-export class OrderEntryComponent implements OnInit, OnDestroy {
-  categories: any[] = [];
-  allItems: any[] = [];
-  filteredItems: any[] = [];
-  allTables: any[] = [];
-  tableSections: { name: string; tables: any[] }[] = [];
+export class OrderEntryComponent implements OnInit {
+  private readonly route = inject(ActivatedRoute);
+  private readonly router = inject(Router);
+  private readonly orderService = inject(OrderService);
+  private readonly menuService = inject(MenuService);
+  private readonly tableService = inject(TableService);
+  private readonly socketService = inject(SocketService);
+  private readonly authService = inject(AuthService);
+  private readonly toast = inject(ToastService);
+  private readonly dialog = inject(DialogService);
+  private readonly destroyRef = inject(DestroyRef);
 
-  orderType: 'dine_in' | 'parcel' = 'dine_in';
-  selectedTable: any = null;
-  activeOrder: any = null;
-  cart: CartItem[] = [];
-  selectedCatId = '';
-  searchQ = '';
-  foodF = '';
-  placing = false;
-  loadingTables = true;
-  refreshingTables = false;
-  loadingMenu = true;
-  loadingOrder = false;
-  updatingItemId: string | null = null;
-  mobileView: 'menu' | 'cart' = 'menu';
-  canBill = false;
+  readonly categories = signal<any[]>([]);
+  readonly allItems = signal<any[]>([]);
+  readonly allTables = signal<any[]>([]);
+  readonly tableSections = signal<{ name: string; tables: any[] }[]>([]);
 
-  private subs: Subscription[] = [];
+  readonly orderType = signal<'dine_in' | 'parcel'>('dine_in');
+  readonly selectedTable = signal<any>(null);
+  readonly activeOrder = signal<any>(null);
+  readonly cart = signal<CartItem[]>([]);
+  readonly selectedCatId = signal('');
+  readonly searchQ = signal('');
+  readonly foodF = signal('');
+  readonly placing = signal(false);
+  readonly loadingTables = signal(true);
+  readonly refreshingTables = signal(false);
+  readonly loadingMenu = signal(true);
+  readonly loadingOrder = signal(false);
+  readonly updatingItemId = signal<string | null>(null);
+  readonly mobileView = signal<'menu' | 'cart'>('menu');
+  readonly canBill = computed(() => ['counter_staff', 'admin', 'super_admin'].includes(this.authService.currentUser()?.role || ''));
 
-  get canEditCart(): boolean {
-    return this.orderType === 'parcel' || !!this.selectedTable || !!this.activeOrder;
-  }
+  readonly foodTypeOptions = [
+    { label: 'All Types', value: '', dot: '' },
+    { label: 'Veg', value: 'veg', dot: '#4caf50' },
+    { label: 'Non-Veg', value: 'non-veg', dot: '#f44336' },
+    { label: 'Vegan', value: 'vegan', dot: '#8bc34a' },
+  ];
 
-  get activeOrderItems(): any[] {
-    const items = Array.isArray(this.activeOrder?.items) ? this.activeOrder.items : [];
+  readonly categoryOptions = computed(() => [
+    { label: `All Items (${this.allItems().length})`, value: '' },
+    ...this.categories().map(c => ({
+      label: `${c.name} (${this.countByCat(c._id)})`,
+      value: c._id,
+    })),
+  ]);
+
+  readonly canEditCart = computed(() =>
+    this.orderType() === 'parcel' || !!this.selectedTable() || !!this.activeOrder(),
+  );
+
+  readonly filteredItems = computed(() => {
+    const catId = this.selectedCatId();
+    const food = this.foodF();
+    const q = this.searchQ();
+    return this.allItems().filter(i => {
+      if (catId && (i.categoryId?._id || i.categoryId) !== catId) return false;
+      if (food && i.foodType !== food) return false;
+      return matchesMenuSearch(i, q);
+    });
+  });
+
+  readonly activeOrderItems = computed(() => {
+    const items = Array.isArray(this.activeOrder()?.items) ? this.activeOrder().items : [];
     return items.filter((i: any) => i && i.status !== 'cancelled');
-  }
+  });
 
-  get activeOrderTotal(): number {
-    return this.activeOrderItems.reduce((sum: number, i: any) => {
+  readonly activeOrderTotal = computed(() =>
+    this.activeOrderItems().reduce((sum: number, i: any) => {
       const price = Number(i.menuItemSnapshot?.price) || 0;
       const gst = Number(i.menuItemSnapshot?.gstRate) || 0;
       return sum + price * i.quantity * (1 + gst);
-    }, 0);
-  }
+    }, 0),
+  );
 
-  constructor(
-    private route: ActivatedRoute,
-    private router: Router,
-    private orderService: OrderService,
-    private menuService: MenuService,
-    private tableService: TableService,
-    private socketService: SocketService,
-    private authService: AuthService,
-    private snack: MatSnackBar,
-    private dialog: MatDialog,
-    private cdr: ChangeDetectorRef,
-  ) {}
+  readonly subtotal = computed(() => this.cart().reduce((s, i) => s + i.price * i.quantity, 0));
+  readonly totalGst = computed(() => this.cart().reduce((s, i) => s + i.price * i.quantity * (i.gstRate || 0), 0));
+  readonly grandTotal = computed(() => this.subtotal() + this.totalGst());
 
   ngOnInit(): void {
-    const role = this.authService.getCurrentUser()?.role || '';
-    this.canBill = ['counter_staff', 'admin', 'super_admin'].includes(role);
-
     this.loadTables();
 
     const orderIdParam = this.route.snapshot.queryParamMap.get('orderId');
@@ -96,117 +143,100 @@ export class OrderEntryComponent implements OnInit, OnDestroy {
     }
 
     this.menuService.getCategories().subscribe(r => {
-      this.categories = (r.data as any) || [];
-      this.cdr.markForCheck();
+      this.categories.set((r.data as any) || []);
     });
 
-    this.menuService.getItems({ pageSize: '500' } as any).subscribe({
+    this.menuService.getItems({ pageSize: '500' }).subscribe({
       next: r => {
         const raw = r.data as any;
-        this.allItems = (Array.isArray(raw) ? raw : []).filter((i: any) => !i.isDeleted);
-        this.loadingMenu = false;
-        this.applyFilter();
-        this.cdr.markForCheck();
+        this.allItems.set((Array.isArray(raw) ? raw : []).filter((i: any) => !i.isDeleted));
+        this.loadingMenu.set(false);
       },
-      error: () => {
-        this.loadingMenu = false;
-        this.cdr.markForCheck();
-      },
+      error: () => this.loadingMenu.set(false),
     });
 
-    this.subs.push(
-      this.socketService.onTableStatusChanged().subscribe(({ tableId, status }) => {
-        const t = this.allTables.find(x => x._id === tableId);
-        if (t) {
-          t.status = status;
-          if (status === 'available') t.activeOrderCount = 0;
-          this.buildSections();
-          this.cdr.markForCheck();
-        }
-      }),
-      this.socketService.onBillingCompleted().subscribe(({ tableId }) => {
-        const t = this.allTables.find(x => x._id === tableId);
-        if (t) {
-          t.status = 'available';
-          t.activeOrderCount = 0;
-          if (this.selectedTable?._id === tableId) {
-            this.activeOrder = null;
-          }
-          this.buildSections();
-          this.cdr.markForCheck();
-        }
-      }),
-      this.socketService.onOrderStatusChanged().subscribe(({ orderId, status }) => {
-        if (this.activeOrder?._id === orderId) {
-          this.activeOrder = { ...this.activeOrder, status };
-          this.cdr.markForCheck();
-        }
-      }),
-      this.socketService.onOrderUpdated().subscribe(({ orderId, changes }) => {
-        if (this.activeOrder?._id === orderId) {
-          this.activeOrder = { ...this.activeOrder, ...(changes as any) };
-          this.cdr.markForCheck();
-        }
-      }),
-      this.socketService.onOrderCancelled().subscribe(({ orderId }) => {
-        if (this.activeOrder?._id === orderId) {
-          this.activeOrder = { ...this.activeOrder, status: 'cancelled' };
-          this.cdr.markForCheck();
-        }
-      }),
-      this.socketService.connected.subscribe(connected => {
-        if (connected && this.selectedTable) this.refreshActiveOrder(this.selectedTable);
-      }),
-      this.socketService.fallbackPoll(15000, 45000).subscribe(() => this.loadTables(true)),
-    );
+    this.socketService.onTableStatusChanged().pipe(takeUntilDestroyed(this.destroyRef)).subscribe(({ tableId, status }) => {
+      this.allTables.update(list => list.map(x => {
+        if (x._id !== tableId) return x;
+        return status === 'available' ? { ...x, status, activeOrderCount: 0 } : { ...x, status };
+      }));
+      this.buildSections();
+    });
+
+    this.socketService.onBillingCompleted().pipe(takeUntilDestroyed(this.destroyRef)).subscribe(({ tableId }) => {
+      this.allTables.update(list => list.map(x => x._id === tableId ? { ...x, status: 'available', activeOrderCount: 0 } : x));
+      if (this.selectedTable()?._id === tableId) {
+        this.activeOrder.set(null);
+      }
+      this.buildSections();
+    });
+
+    this.socketService.onOrderStatusChanged().pipe(takeUntilDestroyed(this.destroyRef)).subscribe(({ orderId, status }) => {
+      if (this.activeOrder()?._id === orderId) {
+        this.activeOrder.update(o => ({ ...o, status }));
+      }
+    });
+
+    this.socketService.onOrderUpdated().pipe(takeUntilDestroyed(this.destroyRef)).subscribe(({ orderId, changes }) => {
+      if (this.activeOrder()?._id === orderId) {
+        this.activeOrder.update(o => ({ ...o, ...(changes as any) }));
+      }
+    });
+
+    this.socketService.onOrderCancelled().pipe(takeUntilDestroyed(this.destroyRef)).subscribe(({ orderId }) => {
+      if (this.activeOrder()?._id === orderId) {
+        this.activeOrder.update(o => ({ ...o, status: 'cancelled' }));
+      }
+    });
+
+    this.socketService.connected.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(connected => {
+      const table = this.selectedTable();
+      if (connected && table) this.refreshActiveOrder(table);
+    });
+
+    this.socketService.fallbackPoll(15000, 45000).pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => this.loadTables(true));
   }
 
   private loadOrderById(orderId: string): void {
-    this.loadingOrder = true;
-    this.cdr.markForCheck();
+    this.loadingOrder.set(true);
     this.orderService.getOrder(orderId).subscribe({
       next: (r: any) => {
-        this.loadingOrder = false;
+        this.loadingOrder.set(false);
         const order = r.data;
-        if (!order) {
-          this.cdr.markForCheck();
-          return;
-        }
-        this.activeOrder = order;
-        this.orderType = order.orderType === 'parcel' || !order.tableId ? 'parcel' : 'dine_in';
-        if (this.orderType === 'dine_in' && order.tableId) {
-          const tableIdStr = order.tableId?._id || order.tableId;
-          this.selectedTable = this.allTables.find(t => t._id === tableIdStr) || order.tableId;
+        if (!order) return;
+        this.activeOrder.set(order);
+        this.orderType.set(order.orderType || (order.tableId ? 'dine_in' : 'parcel'));
+        this.mobileView.set('menu');
+        if (order.orderType !== 'parcel' && order.tableId) {
+          this.selectedTable.set(order.tableId);
         } else {
-          this.selectedTable = null;
+          this.selectedTable.set(null);
         }
-        this.cdr.markForCheck();
       },
       error: () => {
-        this.loadingOrder = false;
-        this.snack.open('Could not load order', 'OK', { duration: 3000 });
-        this.cdr.markForCheck();
+        this.loadingOrder.set(false);
+        this.toast.error('Could not load order');
       },
     });
   }
 
   loadTables(silent = false): void {
     if (!silent) {
-      if (this.allTables.length === 0) this.loadingTables = true;
-      else this.refreshingTables = true;
-      this.cdr.markForCheck();
+      if (this.allTables().length === 0) this.loadingTables.set(true);
+      else this.refreshingTables.set(true);
     }
     this.tableService.getTables(undefined, silent).subscribe({
       next: r => {
-        this.allTables = ((r.data as any) || []).filter((t: any) => !t.isDeleted);
-        this.loadingTables = false;
-        this.refreshingTables = false;
-        if (this.selectedTable?._id) {
-          const match = this.allTables.find(t => t._id === this.selectedTable._id);
-          if (match) this.selectedTable = match;
+        const tables = ((r.data as any) || []).filter((t: any) => !t.isDeleted);
+        this.allTables.set(tables);
+        this.loadingTables.set(false);
+        this.refreshingTables.set(false);
+        const selId = this.selectedTable()?._id;
+        if (selId) {
+          const match = tables.find((t: any) => t._id === selId);
+          if (match) this.selectedTable.set(match);
         }
         this.buildSections();
-        this.cdr.markForCheck();
 
         this.orderService.getOrders(
           { status: 'pending,accepted,preparing,ready,served', pageSize: '100' },
@@ -214,91 +244,76 @@ export class OrderEntryComponent implements OnInit, OnDestroy {
         ).subscribe({
           next: or => {
             const orders: any[] = (or.data as any) || [];
-            this.allTables.forEach(t => {
-              t.activeOrderCount = orders.filter((o: any) =>
-                (o.tableId?._id || o.tableId) === t._id &&
-                ['pending', 'accepted', 'preparing', 'ready', 'served'].includes(o.status)
-              ).length;
-            });
+            this.allTables.update(list => list.map(t => ({
+              ...t,
+              activeOrderCount: orders.filter((o: any) =>
+                (o.tableId?._id || o.tableId) === t._id && ACTIVE_STATUSES.includes(o.status),
+              ).length,
+            })));
             this.buildSections();
-            this.cdr.markForCheck();
           },
-          error: () => {
-            this.cdr.markForCheck();
-          },
+          error: () => { /* ignore */ },
         });
       },
       error: () => {
-        this.loadingTables = false;
-        this.refreshingTables = false;
-        this.cdr.markForCheck();
+        this.loadingTables.set(false);
+        this.refreshingTables.set(false);
       },
     });
   }
 
-  buildSections(): void {
+  private buildSections(): void {
     const sectionMap = new Map<string, any[]>();
-    this.allTables.forEach(t => {
+    this.allTables().forEach(t => {
       const sec = t.section || 'General';
       if (!sectionMap.has(sec)) sectionMap.set(sec, []);
       sectionMap.get(sec)!.push(t);
     });
-    this.tableSections = Array.from(sectionMap.entries()).map(([name, tables]) => ({ name, tables }));
+    this.tableSections.set(Array.from(sectionMap.entries()).map(([name, tables]) => ({ name, tables })));
   }
 
   selectParcel(): void {
-    this.orderType = 'parcel';
-    this.selectedTable = null;
-    this.cart = [];
-    this.activeOrder = null;
-    this.mobileView = 'menu';
-    this.cdr.markForCheck();
+    this.orderType.set('parcel');
+    this.selectedTable.set(null);
+    this.cart.set([]);
+    this.activeOrder.set(null);
+    this.mobileView.set('menu');
   }
 
   startNewParcel(): void {
-    this.activeOrder = null;
-    this.cart = [];
-    this.mobileView = 'menu';
-    this.cdr.markForCheck();
+    this.activeOrder.set(null);
+    this.cart.set([]);
+    this.mobileView.set('menu');
   }
 
   selectTable(table: any): void {
-    this.orderType = 'dine_in';
-    this.selectedTable = table;
-    this.cart = [];
-    this.activeOrder = null;
-    this.mobileView = 'menu';
-    this.cdr.markForCheck();
-
+    this.orderType.set('dine_in');
+    this.selectedTable.set(table);
+    this.cart.set([]);
+    this.activeOrder.set(null);
+    this.mobileView.set('menu');
     this.refreshActiveOrder(table);
   }
 
   backToTableSelection(): void {
-    this.orderType = 'dine_in';
-    this.selectedTable = null;
-    this.activeOrder = null;
-    this.cart = [];
-    this.mobileView = 'menu';
+    this.orderType.set('dine_in');
+    this.selectedTable.set(null);
+    this.activeOrder.set(null);
+    this.cart.set([]);
+    this.mobileView.set('menu');
     if (this.route.snapshot.queryParamMap.has('orderId')) {
       this.router.navigate(['/orders/new'], { replaceUrl: true });
     }
-    this.cdr.markForCheck();
   }
 
   private refreshActiveOrder(table: any): void {
     this.orderService.getOrders({ tableId: table._id, pageSize: '10' } as any).subscribe({
       next: r => {
         const orders: any[] = (r.data as any) || [];
-        if (this.selectedTable?._id !== table._id) return;
-        this.activeOrder = orders.find((o: any) =>
-          ['pending', 'accepted', 'preparing', 'ready', 'served'].includes(o.status)
-        ) || null;
-        this.cdr.markForCheck();
+        if (this.selectedTable()?._id !== table._id) return;
+        this.activeOrder.set(orders.find((o: any) => ACTIVE_STATUSES.includes(o.status)) || null);
       },
-      error: () => {
-        this.activeOrder = null;
-        this.cdr.markForCheck();
-      },
+      error: () => this.activeOrder.set(null),
     });
   }
 
@@ -307,84 +322,67 @@ export class OrderEntryComponent implements OnInit, OnDestroy {
   }
 
   goToBill(): void {
-    if (!this.activeOrder) return;
-    this.router.navigate(['/billing', 'generate'], { queryParams: { orderId: this.activeOrder._id } });
+    const order = this.activeOrder();
+    if (!order) return;
+    this.router.navigate(['/billing', 'generate'], { queryParams: { orderId: order._id } });
   }
 
-  // ── Menu ──
-  selectCat(id: string): void { this.selectedCatId = id; this.applyFilter(); }
-  setFoodF(f: string): void { this.foodF = f; this.applyFilter(); }
-
-  applyFilter(): void {
-    let items = this.allItems;
-    if (this.selectedCatId) items = items.filter(i => (i.categoryId?._id || i.categoryId) === this.selectedCatId);
-    if (this.foodF) items = items.filter(i => i.foodType === this.foodF);
-    if (this.searchQ.trim()) {
-      items = items.filter(i => matchesMenuSearch(i, this.searchQ));
-    }
-    this.filteredItems = items;
-    this.cdr.markForCheck();
-  }
+  selectCat(id: string): void { this.selectedCatId.set(id); }
+  setFoodF(f: string): void { this.foodF.set(f); }
 
   countByCat(catId: string): number {
-    return this.allItems.filter(i => (i.categoryId?._id || i.categoryId) === catId).length;
+    return this.allItems().filter(i => (i.categoryId?._id || i.categoryId) === catId).length;
   }
 
-  // ── Existing Order Item Edits ──
   incExisting(item: any): void {
-    if (!this.activeOrder) return;
-    this.updatingItemId = item._id;
-    this.orderService.updateItem(this.activeOrder._id, item._id, item.quantity + 1).subscribe({
+    const order = this.activeOrder();
+    if (!order) return;
+    this.updatingItemId.set(item._id);
+    this.orderService.updateItem(order._id, item._id, item.quantity + 1).subscribe({
       next: (res: any) => {
-        this.activeOrder = res.data;
-        this.updatingItemId = null;
-        this.cdr.markForCheck();
+        this.activeOrder.set(res.data);
+        this.updatingItemId.set(null);
       },
       error: err => {
-        this.updatingItemId = null;
-        this.snack.open(err.userMessage || err.error?.message || 'Could not update item', 'OK', { duration: 3000 });
-        this.cdr.markForCheck();
+        this.updatingItemId.set(null);
+        this.toast.error(err.userMessage || err.error?.message || 'Could not update item');
       },
     });
   }
 
   decExisting(item: any): void {
-    if (!this.activeOrder) return;
+    const order = this.activeOrder();
+    if (!order) return;
     if (item.quantity <= 1) {
-      this.updatingItemId = item._id;
-      this.orderService.cancelItem(this.activeOrder._id, item._id).subscribe({
+      this.updatingItemId.set(item._id);
+      this.orderService.cancelItem(order._id, item._id).subscribe({
         next: (res: any) => {
-          this.activeOrder = res.data;
-          this.updatingItemId = null;
-          this.snack.open('Item removed from order', 'OK', { duration: 2000 });
-          this.cdr.markForCheck();
+          this.activeOrder.set(res.data);
+          this.updatingItemId.set(null);
+          this.toast.info('Item removed from order');
         },
         error: err => {
-          this.updatingItemId = null;
-          this.snack.open(err.userMessage || err.error?.message || 'Could not remove item', 'OK', { duration: 3000 });
-          this.cdr.markForCheck();
+          this.updatingItemId.set(null);
+          this.toast.error(err.userMessage || err.error?.message || 'Could not remove item');
         },
       });
       return;
     }
-    this.updatingItemId = item._id;
-    this.orderService.updateItem(this.activeOrder._id, item._id, item.quantity - 1).subscribe({
+    this.updatingItemId.set(item._id);
+    this.orderService.updateItem(order._id, item._id, item.quantity - 1).subscribe({
       next: (res: any) => {
-        this.activeOrder = res.data;
-        this.updatingItemId = null;
-        this.cdr.markForCheck();
+        this.activeOrder.set(res.data);
+        this.updatingItemId.set(null);
       },
       error: err => {
-        this.updatingItemId = null;
-        this.snack.open(err.userMessage || err.error?.message || 'Could not update item', 'OK', { duration: 3000 });
-        this.cdr.markForCheck();
+        this.updatingItemId.set(null);
+        this.toast.error(err.userMessage || err.error?.message || 'Could not update item');
       },
     });
   }
 
-  // ── New Cart ──
   getCartQty(menuItemId: string): number {
-    return this.cart.find(c => c.menuItemId === menuItemId)?.quantity || 0;
+    return this.cart().find(c => c.menuItemId === menuItemId)?.quantity || 0;
   }
 
   formatTableLabel(tableNumber: any): string {
@@ -394,17 +392,21 @@ export class OrderEntryComponent implements OnInit, OnDestroy {
   }
 
   addToCart(item: any): void {
-    if (!item.available || !this.canEditCart) return;
-    const ex = this.cart.find(c => c.menuItemId === item._id);
-    if (ex) { ex.quantity++; }
-    else {
-      this.cart.push({
-        menuItemId: item._id, name: item.name, price: item.price,
-        gstRate: item.gstRate || 0, foodType: item.foodType,
-        quantity: 1, specialInstructions: '', showNote: false,
-      });
-    }
-    this.cdr.markForCheck();
+    if (!item.available || !this.canEditCart()) return;
+    this.cart.update(list => {
+      const idx = list.findIndex(c => c.menuItemId === item._id);
+      if (idx >= 0) {
+        return list.map((c, i) => i === idx ? { ...c, quantity: c.quantity + 1 } : c);
+      }
+      return [
+        ...list,
+        {
+          menuItemId: item._id, name: item.name, price: item.price,
+          gstRate: item.gstRate || 0, foodType: item.foodType,
+          quantity: 1, specialInstructions: '', showNote: false,
+        },
+      ];
+    });
   }
 
   incMenu(item: any, event: Event): void {
@@ -414,120 +416,126 @@ export class OrderEntryComponent implements OnInit, OnDestroy {
 
   decMenu(item: any, event: Event): void {
     event.stopPropagation();
-    const idx = this.cart.findIndex(c => c.menuItemId === item._id);
+    const idx = this.cart().findIndex(c => c.menuItemId === item._id);
     if (idx < 0) return;
-    this.dec(this.cart[idx], idx);
+    this.dec(this.cart()[idx], idx);
   }
 
-  inc(item: CartItem): void { item.quantity++; this.cdr.markForCheck(); }
+  inc(item: CartItem): void {
+    this.cart.update(list => list.map(c => c === item ? { ...c, quantity: c.quantity + 1 } : c));
+  }
+
   dec(item: CartItem, idx: number): void {
-    if (item.quantity > 1) item.quantity--;
-    else this.cart.splice(idx, 1);
-    this.cdr.markForCheck();
+    if (item.quantity > 1) {
+      this.cart.update(list => list.map((c, i) => i === idx ? { ...c, quantity: c.quantity - 1 } : c));
+    } else {
+      this.cart.update(list => list.filter((_, i) => i !== idx));
+    }
   }
 
   clearCart(): void {
-    if (!this.cart.length) return;
+    if (!this.cart().length) return;
     const ref = this.dialog.open(ConfirmDialogComponent, {
-      data: { title: 'Clear Cart', message: 'Remove all new items?' },
+      header: 'Clear Cart',
+      width: '360px',
+      modal: true,
+      data: { message: 'Remove all new items?' },
     });
-    ref.afterClosed().subscribe(ok => { if (ok) { this.cart = []; this.cdr.markForCheck(); } });
+    ref?.onClose.subscribe(ok => { if (ok) this.cart.set([]); });
   }
 
-  get subtotal(): number { return this.cart.reduce((s, i) => s + i.price * i.quantity, 0); }
-  get totalGst(): number { return this.cart.reduce((s, i) => s + i.price * i.quantity * (i.gstRate || 0), 0); }
-  get grandTotal(): number { return this.subtotal + this.totalGst; }
-
-  // ── Place / Add Order ──
   printActiveKot(): void {
-    if (!this.activeOrder) return;
+    const order = this.activeOrder();
+    if (!order) return;
     this.dialog.open(KotPrintDialogComponent, {
+      header: 'Kitchen Order Ticket (KOT)',
       width: '400px',
-      maxWidth: 'calc(100vw - 32px)',
-      data: { order: this.activeOrder },
+      modal: true,
+      dismissableMask: true,
+      data: { order },
     });
   }
 
   placeOrder(openKotPrint = true): void {
-    if (!this.canEditCart || !this.cart.length) return;
-    this.placing = true;
+    const currentCart = this.cart();
+    if (!this.canEditCart() || !currentCart.length || this.placing()) return;
+    this.placing.set(true);
 
-    const addedSnapshot = this.cart.map(i => ({
+    const addedSnapshot = currentCart.map(i => ({
       name: i.name,
       quantity: i.quantity,
       specialInstructions: i.specialInstructions || undefined,
     }));
 
-    const items = this.cart.map(i => ({
+    const items = currentCart.map(i => ({
       menuItemId: i.menuItemId,
       quantity: i.quantity,
       specialInstructions: i.specialInstructions || undefined,
     }));
 
-    if (this.activeOrder) {
-      this.orderService.addItems(this.activeOrder._id, items).subscribe({
+    const currentActiveOrder = this.activeOrder();
+    if (currentActiveOrder) {
+      this.orderService.addItems(currentActiveOrder._id, items).subscribe({
         next: (res: any) => {
-          this.cart = [];
-          this.activeOrder = res.data;
-          this.placing = false;
-          this.snack.open('✅ Items added — KOT ready!', 'OK', { duration: 2500 });
+          this.cart.set([]);
+          this.activeOrder.set(res.data);
+          this.placing.set(false);
+          this.toast.success('Items added — KOT ready!');
           if (openKotPrint) {
             this.dialog.open(KotPrintDialogComponent, {
+              header: 'Supplementary KOT',
               width: '400px',
-              maxWidth: 'calc(100vw - 32px)',
-              data: { order: this.activeOrder, items: addedSnapshot, isSupplementary: true },
+              modal: true,
+              dismissableMask: true,
+              data: { order: res.data, items: addedSnapshot, isSupplementary: true },
             });
           }
-          this.cdr.markForCheck();
         },
         error: err => {
-          this.placing = false;
-          this.snack.open(err.userMessage || err.error?.message || 'Failed', 'OK', { duration: 4000 });
-          this.cdr.markForCheck();
+          this.placing.set(false);
+          this.toast.error(err.userMessage || err.error?.message || 'Failed');
         },
       });
     } else {
       const payload: any = {
-        orderType: this.orderType,
+        orderType: this.orderType(),
         idempotencyKey: uuidv4(),
         items,
       };
-      if (this.orderType === 'dine_in' && this.selectedTable) {
-        payload.tableId = this.selectedTable._id;
+      const table = this.selectedTable();
+      if (this.orderType() === 'dine_in' && table) {
+        payload.tableId = table._id;
       }
 
       this.orderService.createOrder(payload).subscribe({
         next: (res: any) => {
-          this.cart = [];
-          this.activeOrder = res.data;
-          this.placing = false;
-          this.snack.open(
-            this.orderType === 'parcel' ? '✅ Parcel order placed — KOT ready!' : '✅ Order placed — KOT ready!',
-            'OK',
-            { duration: 2500 }
+          this.cart.set([]);
+          this.activeOrder.set(res.data);
+          this.placing.set(false);
+          this.toast.success(
+            this.orderType() === 'parcel' ? 'Parcel order placed — KOT ready!' : 'Order placed — KOT ready!',
           );
-          if (this.orderType === 'dine_in' && this.selectedTable) {
-            const t = this.allTables.find(x => x._id === this.selectedTable._id);
-            if (t) { t.status = 'occupied'; t.activeOrderCount = (t.activeOrderCount || 0) + 1; }
+          if (this.orderType() === 'dine_in' && table) {
+            this.allTables.update(list => list.map(t =>
+              t._id === table._id ? { ...t, status: 'occupied', activeOrderCount: (t.activeOrderCount || 0) + 1 } : t,
+            ));
             this.buildSections();
           }
           if (openKotPrint) {
             this.dialog.open(KotPrintDialogComponent, {
+              header: 'Kitchen Order Ticket (KOT)',
               width: '400px',
-              maxWidth: 'calc(100vw - 32px)',
-              data: { order: this.activeOrder },
+              modal: true,
+              dismissableMask: true,
+              data: { order: res.data },
             });
           }
-          this.cdr.markForCheck();
         },
         error: err => {
-          this.placing = false;
-          this.snack.open(err.userMessage || err.error?.message || 'Failed', 'OK', { duration: 4000 });
-          this.cdr.markForCheck();
+          this.placing.set(false);
+          this.toast.error(err.userMessage || err.error?.message || 'Failed');
         },
       });
     }
   }
-
-  ngOnDestroy(): void { this.subs.forEach(s => s.unsubscribe()); }
 }

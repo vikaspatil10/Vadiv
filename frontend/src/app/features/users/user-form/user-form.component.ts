@@ -1,40 +1,62 @@
-import { Component, Inject, OnInit, ChangeDetectionStrategy, ChangeDetectorRef } from '@angular/core';
-import { FormBuilder, FormGroup, Validators } from '@angular/forms';
-import { MAT_DIALOG_DATA, MatDialogRef } from '@angular/material/dialog';
-import { MatSnackBar } from '@angular/material/snack-bar';
+import { Component, OnInit, ChangeDetectionStrategy, computed, inject, signal } from '@angular/core';
+import { FormBuilder, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
+import { ButtonModule } from 'primeng/button';
+import { DynamicDialogConfig, DynamicDialogRef } from 'primeng/dynamicdialog';
+import { InputTextModule } from 'primeng/inputtext';
+import { PasswordModule } from 'primeng/password';
+import { SelectModule } from 'primeng/select';
 import { UserService } from '../user.service';
 import { AuthService } from '../../../core/services/auth.service';
-import { Branch } from '../../../core/models/user.model';
+import { ToastService } from '../../../core/services/toast.service';
 
 @Component({
   selector: 'app-user-form',
+  standalone: true,
+  imports: [
+    ReactiveFormsModule,
+    ButtonModule,
+    InputTextModule,
+    PasswordModule,
+    SelectModule,
+  ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './user.html',
 })
 export class UserFormComponent implements OnInit {
+  private readonly fb = inject(FormBuilder);
+  private readonly userService = inject(UserService);
+  private readonly authService = inject(AuthService);
+  private readonly toast = inject(ToastService);
+  readonly dialogRef = inject(DynamicDialogRef);
+  readonly config = inject(DynamicDialogConfig);
+  readonly data: any = this.config.data;
+
   form!: FormGroup;
-  roles: Array<{ _id: string; name: string }> = [];
-  branches: Branch[] = [];
-  isSuperAdmin = false;
-  saving = false;
+  readonly roles = signal<Array<{ _id: string; name: string }>>([]);
+  readonly branches = this.authService.branches;
+  readonly isSuperAdmin = this.authService.isSuperAdminSignal;
+  readonly saving = signal(false);
+
+  readonly roleOptions = computed(() =>
+    this.roles().map(r => ({
+      _id: r._id,
+      label: r.name.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase()),
+    })),
+  );
+
+  readonly branchOptions = computed(() =>
+    this.branches().map(b => ({
+      _id: b._id,
+      label: `${b.name} (${b.code})`,
+    })),
+  );
 
   get selectedRoleName(): string {
     const roleId = this.form?.get('role')?.value;
-    return this.roles.find(r => r._id === roleId)?.name || '';
+    return this.roles().find(r => r._id === roleId)?.name || '';
   }
 
-  constructor(
-    private fb: FormBuilder,
-    private userService: UserService,
-    private authService: AuthService,
-    private snack: MatSnackBar,
-    private cdr: ChangeDetectorRef,
-    public dialogRef: MatDialogRef<UserFormComponent>,
-    @Inject(MAT_DIALOG_DATA) public data: any,
-  ) {}
-
   ngOnInit(): void {
-    this.isSuperAdmin = this.authService.isSuperAdmin();
     const initialBranchId = this.data?.branchId?._id || this.data?.branchId || this.authService.getActiveBranchId() || '';
 
     this.form = this.fb.group({
@@ -47,24 +69,16 @@ export class UserFormComponent implements OnInit {
     });
 
     this.userService.getRoles().subscribe(res => {
-      this.roles = (res.data || []).filter(r => this.isSuperAdmin || r.name !== 'super_admin');
-      this.cdr.markForCheck();
+      this.roles.set((res.data || []).filter(r => this.isSuperAdmin() || r.name !== 'super_admin'));
     });
-
-    if (this.isSuperAdmin) {
-      this.authService.branches$.subscribe(branches => {
-        this.branches = branches;
-        this.cdr.markForCheck();
-      });
-    }
   }
 
   save(): void {
-    if (this.form.invalid) return;
-    this.saving = true;
+    if (this.form.invalid || this.saving()) return;
+    this.saving.set(true);
     const val: any = { ...this.form.value };
     if (this.data && !val.password) delete val.password;
-    if (!this.isSuperAdmin || this.selectedRoleName === 'super_admin' || !val.branchId) {
+    if (!this.isSuperAdmin() || this.selectedRoleName === 'super_admin' || !val.branchId) {
       delete val.branchId;
     }
 
@@ -74,13 +88,12 @@ export class UserFormComponent implements OnInit {
 
     obs.subscribe({
       next: () => {
-        this.saving = false;
+        this.saving.set(false);
         this.dialogRef.close(true);
       },
       error: (err) => {
-        this.saving = false;
-        this.snack.open(err.userMessage || 'Failed to save user', 'OK', { duration: 4000 });
-        this.cdr.markForCheck();
+        this.saving.set(false);
+        this.toast.error(err.userMessage || 'Failed to save user');
       },
     });
   }

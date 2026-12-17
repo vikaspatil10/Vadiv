@@ -1,6 +1,6 @@
-import { Injectable } from '@angular/core';
+import { Injectable, computed, effect, inject, signal } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
-import { BehaviorSubject } from 'rxjs';
+import { BehaviorSubject, Observable, catchError } from 'rxjs';
 import { environment } from '../../../environments/environment';
 
 export interface AppSettings {
@@ -12,8 +12,8 @@ export interface AppSettings {
 }
 
 const DEFAULTS: AppSettings = {
-  restaurantName: 'Restaurant POS',
-  currencySymbol: '',
+  restaurantName: 'Vadhiv Akkha Masoor',
+  currencySymbol: '₹',
   invoiceFooter: 'Thank you for dining with us!',
   maxDiscountPercentage: 20,
   gstSlabs: [0, 0.05, 0.12, 0.18],
@@ -21,36 +21,48 @@ const DEFAULTS: AppSettings = {
 
 @Injectable({ providedIn: 'root' })
 export class AppSettingsService {
-  private subject = new BehaviorSubject<AppSettings>(DEFAULTS);
+  private readonly http = inject(HttpClient);
+  private readonly subject = new BehaviorSubject<AppSettings>(DEFAULTS);
+
+  /** Angular 21 Signal state + computed helpers */
+  readonly settings = signal<AppSettings>(DEFAULTS);
+  readonly restaurantName = computed(() => this.settings().restaurantName);
+  readonly currencySymbol = computed(() => this.settings().currencySymbol);
+  readonly invoiceFooter = computed(() => this.settings().invoiceFooter);
 
   /** Observable stream of current settings */
-  settings$ = this.subject.asObservable();
+  readonly settings$ = this.subject.asObservable();
 
-  constructor(private http: HttpClient) {}
+  constructor() {
+    effect(() => {
+      if (typeof document !== 'undefined') {
+        document.title = this.settings().restaurantName || 'Vadhiv Akkha Masoor POS';
+      }
+    });
+  }
 
   /** Get current snapshot */
-  get snapshot(): AppSettings { return this.subject.value; }
+  get snapshot(): AppSettings { return this.settings(); }
 
-  /** Load settings from backend — call once on app init */
+  /** Load settings from backend — call once on app init or branch switch */
   load(): void {
-    this.http.get<any>(`${environment.apiUrl}/settings`).subscribe({
-      next: res => {
-        const list: any[] = res.data || [];
-        const get = (key: string, fallback: any) => {
-          const found = list.find(s => s.key === key);
-          return found !== undefined ? found.value : fallback;
-        };
-        this.subject.next({
-          restaurantName: get('restaurantName', DEFAULTS.restaurantName),
-          currencySymbol: get('currencySymbol', DEFAULTS.currencySymbol) ?? '',
-          invoiceFooter: get('invoiceFooter', DEFAULTS.invoiceFooter),
-          maxDiscountPercentage: get('maxDiscountPercentage', DEFAULTS.maxDiscountPercentage),
-          gstSlabs: get('gstSlabs', DEFAULTS.gstSlabs),
-        });
-        // Apply restaurant name to browser tab
-        document.title = this.subject.value.restaurantName;
-      },
-      error: () => { /* use defaults silently */ },
+    this.http.get<any>(`${environment.apiUrl}/settings`).pipe(
+      catchError(() => []),
+    ).subscribe(res => {
+      const list: any[] = res?.data || [];
+      const get = (key: string, fallback: any) => {
+        const found = list.find(s => s.key === key);
+        return found !== undefined ? found.value : fallback;
+      };
+      const next: AppSettings = {
+        restaurantName: get('restaurantName', DEFAULTS.restaurantName),
+        currencySymbol: get('currencySymbol', DEFAULTS.currencySymbol) ?? '',
+        invoiceFooter: get('invoiceFooter', DEFAULTS.invoiceFooter),
+        maxDiscountPercentage: get('maxDiscountPercentage', DEFAULTS.maxDiscountPercentage),
+        gstSlabs: get('gstSlabs', DEFAULTS.gstSlabs),
+      };
+      this.settings.set(next);
+      this.subject.next(next);
     });
   }
 

@@ -1,69 +1,108 @@
-<div class="bill-page" *ngIf="bill">
-  <mat-card class="bill-card">
-    <section class="print-area">
-      <header class="invoice-brand">
-        <img src="assets/logo.jpg" alt="Vadhiv Akkha Masoor" class="invoice-logo">
-        <h1>{{ restaurantName }}</h1>
-        <p>Tax Invoice</p>
-      </header>
-      <mat-card-title>Invoice {{ bill.invoiceNumber }}</mat-card-title>
-      <mat-card-subtitle>
-        Order {{ bill.orderId?.orderNumber }} ·
-        {{ (bill.orderType === 'parcel' || !bill.tableId) ? 'PARCEL (Takeaway)' : ('Table ' + bill.tableId?.tableNumber) }}
-      </mat-card-subtitle>
-
-      <div class="table-scroll">
-        <mat-table [dataSource]="bill.items" class="bill-table">
-          <ng-container matColumnDef="name"><mat-header-cell *matHeaderCellDef>Item</mat-header-cell><mat-cell *matCellDef="let r">{{ r.name }}</mat-cell></ng-container>
-          <ng-container matColumnDef="qty"><mat-header-cell *matHeaderCellDef>Qty</mat-header-cell><mat-cell *matCellDef="let r">{{ r.quantity }}</mat-cell></ng-container>
-          <ng-container matColumnDef="price"><mat-header-cell *matHeaderCellDef>Price</mat-header-cell><mat-cell *matCellDef="let r">{{ currencySymbol }}{{ r.unitPrice | number:'1.2-2' }}</mat-cell></ng-container>
-          <ng-container matColumnDef="gst"><mat-header-cell *matHeaderCellDef>GST</mat-header-cell><mat-cell *matCellDef="let r">{{ currencySymbol }}{{ r.gstAmount | number:'1.2-2' }}</mat-cell></ng-container>
-          <ng-container matColumnDef="total"><mat-header-cell *matHeaderCellDef>Total</mat-header-cell><mat-cell *matCellDef="let r">{{ currencySymbol }}{{ r.lineTotal + r.gstAmount | number:'1.2-2' }}</mat-cell></ng-container>
-          <mat-header-row *matHeaderRowDef="billCols"></mat-header-row>
-          <mat-row *matRowDef="let row; columns: billCols"></mat-row>
-        </mat-table>
-      </div>
-
-      <div class="bill-totals">
-        <div>Subtotal: {{ currencySymbol }}{{ bill.subtotal | number:'1.2-2' }}</div>
-        <div>GST: {{ currencySymbol }}{{ bill.totalGst | number:'1.2-2' }}</div>
-        <div *ngIf="bill.discountAmount > 0">Discount: -{{ currencySymbol }}{{ bill.discountAmount | number:'1.2-2' }}</div>
-        <div class="bill-grand-total">Grand Total: {{ currencySymbol }}{{ bill.grandTotal | number:'1.2-2' }}</div>
-      </div>
-      <footer class="invoice-footer">{{ invoiceFooter }}</footer>
-    </section>
-
-    <div class="no-print pay-section" *ngIf="bill.status === 'unpaid'">
-      <form [formGroup]="payForm" (ngSubmit)="pay()">
-        <div class="pay-row">
-          <mat-form-field appearance="outline" class="pay-field">
-            <mat-label>Method</mat-label>
-            <mat-select formControlName="method">
-              <mat-option value="cash">Cash</mat-option>
-              <mat-option value="card">Card</mat-option>
-              <mat-option value="upi">UPI</mat-option>
-            </mat-select>
-          </mat-form-field>
-          <mat-form-field appearance="outline" class="pay-field">
-            <mat-label>Amount</mat-label>
-            <input matInput type="number" formControlName="amount">
-          </mat-form-field>
-          <button mat-raised-button color="primary" type="submit" [disabled]="payForm.invalid || paying" class="pay-btn">
-            <mat-spinner *ngIf="paying" diameter="18" class="btn-spinner"></mat-spinner>
-            {{ paying ? 'Processing…' : 'Pay' }}
-          </button>
+@if (bill(); as b) {
+  <div class="bill-page">
+    <p-card styleClass="bill-card">
+      <section class="print-area">
+        <header class="invoice-brand">
+          <img src="assets/logo.jpg" alt="Vadhiv Akkha Masoor" class="invoice-logo">
+          <h1>{{ restaurantName() }}</h1>
+          @if (b.branchId?.address) {
+            <div class="invoice-branch-meta">{{ b.branchId.address }}</div>
+          }
+          @if (b.branchId?.gstNumber) {
+            <div class="invoice-branch-meta">GST Number: {{ b.branchId.gstNumber }}</div>
+          }
+          @if (b.branchId?.phone) {
+            <div class="invoice-branch-meta">Phone Number: {{ b.branchId.phone }}</div>
+          }
+          <p>Tax Invoice</p>
+        </header>
+        <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;margin-bottom:12px">
+          <div>
+            <div style="font-size:17px;font-weight:700;margin-bottom:2px">Invoice {{ b.invoiceNumber }}</div>
+            <div style="font-size:13px;color:#666">
+              Order {{ b.orderId?.orderNumber }} ·
+              {{ (b.orderType === 'parcel' || !b.tableId) ? 'PARCEL (Takeaway)' : ('Table ' + b.tableId?.tableNumber) }}
+            </div>
+          </div>
+          <app-status-badge [status]="b.status" class="no-print"></app-status-badge>
         </div>
-      </form>
-    </div>
 
-    <mat-card-actions class="no-print bill-actions">
-      <button mat-button [disabled]="printing" (click)="printReceipt()">
-        <mat-spinner *ngIf="printing" diameter="16" class="btn-spinner"></mat-spinner>
-        <mat-icon *ngIf="!printing">print</mat-icon> {{ printing ? 'Printing…' : 'Print' }}
-      </button>
-      <button mat-button (click)="openPrinterSetup()"><mat-icon>settings</mat-icon> Printer Setup</button>
-      <app-status-badge [status]="bill.status"></app-status-badge>
-    </mat-card-actions>
-  </mat-card>
-</div>
-<app-loading-spinner *ngIf="!bill"></app-loading-spinner>
+        <p-table [value]="b.items" size="small" [tableStyle]="{ 'min-width': '440px' }">
+          <ng-template #header>
+            <tr>
+              <th>Item</th>
+              <th>Qty</th>
+              <th>Price</th>
+              <th>GST</th>
+              <th>Total</th>
+            </tr>
+          </ng-template>
+          <ng-template #body let-r>
+            <tr>
+              <td>{{ r.name }}</td>
+              <td>{{ r.quantity }}</td>
+              <td>{{ currencySymbol() }}{{ r.unitPrice | number:'1.2-2' }}</td>
+              <td>{{ currencySymbol() }}{{ r.gstAmount | number:'1.2-2' }}</td>
+              <td><strong>{{ currencySymbol() }}{{ r.lineTotal + r.gstAmount | number:'1.2-2' }}</strong></td>
+            </tr>
+          </ng-template>
+        </p-table>
+
+        <div class="bill-totals">
+          <div>Subtotal: {{ currencySymbol() }}{{ b.subtotal | number:'1.2-2' }}</div>
+          <div>GST: {{ currencySymbol() }}{{ b.totalGst | number:'1.2-2' }}</div>
+          @if (b.discountAmount > 0) {
+            <div>Discount: -{{ currencySymbol() }}{{ b.discountAmount | number:'1.2-2' }}</div>
+          }
+          <div class="bill-grand-total">Grand Total: {{ currencySymbol() }}{{ b.grandTotal | number:'1.2-2' }}</div>
+          @if (b.status === 'paid') {
+            <div class="paid-bottom-block">
+              <div class="paid-detail-line">
+                <span>Mode of Payment</span>
+                <strong>{{ paymentSummary().modeText }}</strong>
+              </div>
+              <div class="paid-detail-line">
+                <span>Received</span>
+                <strong>{{ currencySymbol() }}{{ paymentSummary().receivedTotal | number:'1.2-2' }}</strong>
+              </div>
+              <div class="paid-stamp-row">
+                <span>Status</span>
+                <span class="paid-stamp">PAID</span>
+              </div>
+            </div>
+          }
+        </div>
+        <footer class="invoice-footer">{{ invoiceFooter() }}</footer>
+      </section>
+
+      @if (b.status === 'unpaid') {
+        <div class="no-print pay-section">
+          <form [formGroup]="payForm" (ngSubmit)="pay()">
+            <div class="pay-row">
+              <div class="p-field pay-field">
+                <label class="p-field-label" for="bill-pay-method">Method</label>
+                <p-select inputId="bill-pay-method" formControlName="method"
+                  [options]="paymentMethods" optionLabel="label" optionValue="value" size="small" [fluid]="true"></p-select>
+              </div>
+              <div class="p-field pay-field">
+                <label class="p-field-label" for="bill-pay-amount">Amount</label>
+                <input id="bill-pay-amount" pInputText pSize="small" type="number" formControlName="amount" class="p-input-full">
+              </div>
+              <p-button [label]="paying() ? 'Processing…' : 'Pay'" type="submit" size="small"
+                [loading]="paying()" [disabled]="payForm.invalid || paying()" styleClass="pay-btn"></p-button>
+            </div>
+          </form>
+        </div>
+      }
+
+      <div class="no-print bill-actions" style="margin-top:14px">
+        <p-button [label]="printing() ? 'Printing…' : 'Print'" icon="pi pi-print" size="small" [outlined]="true"
+          [loading]="printing()" [disabled]="printing()" (onClick)="printReceipt()"></p-button>
+        <p-button label="Printer Setup" icon="pi pi-cog" size="small" [text]="true" (onClick)="openPrinterSetup()"></p-button>
+        <app-status-badge [status]="b.status"></app-status-badge>
+      </div>
+    </p-card>
+  </div>
+} @else {
+  <app-loading-spinner></app-loading-spinner>
+}

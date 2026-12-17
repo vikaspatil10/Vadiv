@@ -1,21 +1,27 @@
-.active-nav {
-  background: rgba(255, 255, 255, 0.15) !important;
-  border-left: 3px solid #fff;
-}
-
-mat-nav-list a {
-  border-radius: 0 !important;
-  min-height: 44px;
-}
-
 .app-shell {
+  display: flex;
   height: 100dvh;
   background-color: #e5ff9091;
+  overflow: hidden;
 }
 
 .app-sidebar {
   width: 220px;
+  flex: 0 0 220px;
   background: #6a4101;
+  height: 100dvh;
+  box-shadow: 2px 0 8px rgba(0, 0, 0, 0.12);
+}
+
+:host ::ng-deep .app-mobile-drawer {
+  width: min(260px, 82vw) !important;
+  background: #6a4101 !important;
+  border: 0 !important;
+}
+
+:host ::ng-deep .app-mobile-drawer .p-drawer-content {
+  padding: 0 !important;
+  height: 100%;
 }
 
 .sidenav-inner {
@@ -23,6 +29,7 @@ mat-nav-list a {
   flex-direction: column;
   height: 100%;
   overflow: hidden;
+  background: #6a4101;
 }
 
 .brand-header {
@@ -49,9 +56,25 @@ mat-nav-list a {
   min-width: 0;
 }
 
+.brand-title {
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+.brand-subtitle {
+  font-size: 11px;
+  opacity: 0.78;
+  margin-top: 2px;
+
+  &.muted {
+    opacity: 0.65;
+  }
+}
+
 .toolbar-logo {
-  width: 30px;
-  height: 30px;
+  width: 28px;
+  height: 28px;
   border-radius: 50%;
   object-fit: cover;
   flex-shrink: 0;
@@ -59,26 +82,10 @@ mat-nav-list a {
   background: #fefed3;
 }
 
-.brand-title {
-  font-size: 16px;
-  font-weight: 700;
-}
-
-.brand-subtitle {
-  font-size: 11px;
-  opacity: 0.75;
-  margin-top: 2px;
-
-  &.muted {
-    opacity: 0.6;
-  }
-}
-
 .role-header {
-  padding: 8px 0 8px 16px;
-  color: rgba(255, 255, 255, 0.6);
+  padding: 10px 16px 6px;
+  color: rgba(255, 255, 255, 0.65);
   font-size: 11px;
-  margin-top: 4px;
   text-transform: uppercase;
   letter-spacing: 1px;
   flex: 0 0 auto;
@@ -87,12 +94,38 @@ mat-nav-list a {
 .sidenav-links {
   flex: 1 1 auto;
   overflow-y: auto;
-  padding-top: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.nav-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 42px;
+  padding: 8px 16px;
+  color: #fff;
+  text-decoration: none;
+  font-size: 14px;
+  border-left: 3px solid transparent;
+  transition: background 0.15s ease;
+
+  &:hover {
+    background: rgba(255, 255, 255, 0.1);
+  }
+}
+
+.active-nav {
+  background: rgba(255, 255, 255, 0.16) !important;
+  border-left-color: #fff !important;
+  font-weight: 600;
 }
 
 .nav-icon {
+  font-size: 16px;
   color: #fff;
-  margin-right: 8px;
+  width: 18px;
+  text-align: center;
 }
 
 .nav-label {
@@ -101,62 +134,70 @@ mat-nav-list a {
 
 .sidenav-footer {
   flex: 0 0 auto;
-  padding: 12px 16px;
-  border-top: 1px solid rgba(255, 255, 255, 0.12);
+  padding: 12px 14px;
+  border-top: 1px solid rgba(255, 255, 255, 0.15);
   background: #6a4101;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
 }
 
-.logout-btn {
+:host ::ng-deep .logout-btn {
   width: 100%;
-  min-height: 42px;
   color: #fff !important;
-  border-color: rgba(255, 255, 255, 0.4) !important;
+  border-color: rgba(255, 255, 255, 0.45) !important;
+  background: transparent !important;
+
+  &:hover {
+    background: rgba(255, 255, 255, 0.12) !important;
+  }
 }
 
 .app-content {
+  flex: 1 1 auto;
   display: flex;
   flex-direction: column;
   min-width: 0;
+  height: 100dvh;
+  overflow-y: auto;
   overflow-x: hidden;
 }
 
 .app-route-body {
   flex: 1 1 auto;
   min-width: 0;
-  overflow-x: hidden;
 }
 
 .app-toolbar {
   position: sticky;
   top: 0;
   z-index: 100;
+  height: 54px;
+  min-height: 54px;
+  padding: 0 14px;
   background: #6a4101;
-  gap: 6px;
+  color: #fff;
+  display: flex;
+  align-items: center;
+  gap: 8px;
   flex: 0 0 auto;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.14);
 }
 
-.global-loader {
+:host ::ng-deep .toolbar-icon-btn {
+  color: #fff !important;
+}
+
+:host ::ng-deep .global-loader {
   position: sticky;
-  top: 64px;
+  top: 54px;
   z-index: 101;
-  height: 3px;
+  height: 3px !important;
 }
 
-.auth-loader {
-  position: fixed;
-  top: 0;
+:host ::ng-deep .auth-loader {
+  position: fixed !important;
+  top: 0 !important;
   left: 0;
   right: 0;
   z-index: 200;
-}
-
-@media (max-width: 599px) {
-  .global-loader:not(.auth-loader) {
-    top: 56px;
-  }
 }
 
 .page-title {
@@ -165,51 +206,57 @@ mat-nav-list a {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: clamp(16px, 2.2vw, 20px);
+  font-size: clamp(15px, 2.1vw, 19px);
+  font-weight: 600;
 }
 
 .user-label {
   font-size: 13px;
-  opacity: 0.85;
-  margin-left: 8px;
+  opacity: 0.9;
+  margin-left: 6px;
   white-space: nowrap;
 }
 
-.branch-switcher {
-  width: 200px;
+:host ::ng-deep .branch-switcher {
+  width: 205px;
   flex: 0 0 auto;
-  background: rgba(255, 255, 255, 0.16);
-  color: #fff;
-  padding: 4px 10px;
-  border-radius: 6px;
-  font-size: 13px;
-}
-
-::ng-deep .branch-switcher .mat-mdc-select-value-text,
-::ng-deep .branch-switcher .mat-mdc-select-arrow {
+  background: rgba(255, 255, 255, 0.16) !important;
+  border-color: rgba(255, 255, 255, 0.35) !important;
   color: #fff !important;
+
+  .p-select-label,
+  .p-select-dropdown {
+    color: #fff !important;
+  }
 }
 
 @media (max-width: 960px) {
-  .app-sidebar {
-    width: min(280px, 82vw);
-  }
   .user-label {
     display: none;
   }
-  .branch-switcher {
-    width: clamp(120px, 30vw, 180px);
-    font-size: 12px;
-    padding: 4px 8px;
-  }
   .app-toolbar {
-    padding-inline: 8px;
+    padding: 0 8px;
+    gap: 6px;
+  }
+  :host ::ng-deep .branch-switcher {
+    width: clamp(120px, 34vw, 185px);
   }
 }
 
 @media (max-width: 600px) {
-  .branch-switcher {
-    width: clamp(118px, 38vw, 165px);
-    padding: 3px 8px;
+  .toolbar-logo {
+    display: none;
+  }
+  .app-toolbar {
+    padding: 0 6px;
+    gap: 4px;
+  }
+  .page-title {
+    font-size: 15px;
+  }
+  :host ::ng-deep .branch-switcher {
+    width: auto;
+    min-width: 74px;
+    max-width: 112px;
   }
 }

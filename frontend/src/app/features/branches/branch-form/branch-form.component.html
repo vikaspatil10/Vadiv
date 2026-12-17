@@ -1,54 +1,73 @@
-<h2 mat-dialog-title>{{ data ? 'Edit' : 'Add' }} Branch</h2>
-<mat-dialog-content>
-  <form [formGroup]="form" class="branch-form">
-    <mat-form-field appearance="outline">
-      <mat-label>Branch Name</mat-label>
-      <input matInput formControlName="name" placeholder="e.g. City Center Branch">
-    </mat-form-field>
-    <mat-form-field appearance="outline">
-      <mat-label>Branch Code</mat-label>
-      <input matInput formControlName="code" placeholder="e.g. BR4" class="uppercase-input">
-      <mat-hint>2-15 chars (letters, numbers, -, _). Used on order/invoice numbers.</mat-hint>
-    </mat-form-field>
-    <mat-form-field appearance="outline">
-      <mat-label>Address</mat-label>
-      <input matInput formControlName="address">
-    </mat-form-field>
-    <mat-form-field appearance="outline">
-      <mat-label>Phone</mat-label>
-      <input matInput formControlName="phone">
-    </mat-form-field>
-    <mat-form-field appearance="outline">
-      <mat-label>GST Number</mat-label>
-      <input matInput formControlName="gstNumber">
-    </mat-form-field>
-    <mat-slide-toggle formControlName="isActive">Branch Active</mat-slide-toggle>
+<form [formGroup]="form" class="p-dialog-fields branch-form" (ngSubmit)="save()">
+  <div class="p-field">
+    <label class="p-field-label" for="branchName">Branch Name</label>
+    <input id="branchName" pInputText pSize="small" formControlName="name" placeholder="e.g. City Center Branch" class="p-input-full" />
+  </div>
 
-    <ng-container *ngIf="!data">
-      <mat-checkbox formControlName="createAdmin" (change)="onToggleAdmin()">
-        Create initial Branch Admin login
-      </mat-checkbox>
-      <ng-container *ngIf="form.get('createAdmin')?.value">
-        <mat-form-field appearance="outline">
-          <mat-label>Branch Admin Name</mat-label>
-          <input matInput formControlName="adminName" placeholder="e.g. Branch 4 Admin">
-        </mat-form-field>
-        <mat-form-field appearance="outline">
-          <mat-label>Branch Admin Email (Unique Login)</mat-label>
-          <input matInput type="email" formControlName="adminEmail" placeholder="admin.br4@hotel.com">
-        </mat-form-field>
-        <mat-form-field appearance="outline">
-          <mat-label>Branch Admin Password</mat-label>
-          <input matInput type="password" formControlName="adminPassword" placeholder="Min 8 characters">
-        </mat-form-field>
-      </ng-container>
-    </ng-container>
-  </form>
-</mat-dialog-content>
-<mat-dialog-actions align="end">
-  <button mat-button [disabled]="saving" (click)="dialogRef.close()">Cancel</button>
-  <button mat-raised-button color="primary" [disabled]="form.invalid || saving" (click)="save()">
-    <mat-spinner *ngIf="saving" diameter="18" class="btn-spinner"></mat-spinner>
-    {{ saving ? 'Saving…' : 'Save' }}
-  </button>
-</mat-dialog-actions>
+  <div class="p-field">
+    <label class="p-field-label" for="branchCode">Branch Code</label>
+    <input id="branchCode" pInputText pSize="small" formControlName="code" placeholder="e.g. BR4" class="uppercase-input p-input-full" />
+    <small class="p-field-hint">2-15 chars (letters, numbers, -, _). Used on order/invoice numbers.</small>
+  </div>
+
+  <div class="p-field">
+    <label class="p-field-label" for="branchAddress">Address</label>
+    <input id="branchAddress" pInputText pSize="small" formControlName="address" class="p-input-full" />
+  </div>
+
+  <div class="p-field">
+    <label class="p-field-label" for="branchPhone">Phone</label>
+    <input id="branchPhone" pInputText pSize="small" formControlName="phone" class="p-input-full" />
+  </div>
+
+  <div class="p-field">
+    <label class="p-field-label" for="branchGst">GST Number</label>
+    <input id="branchGst" pInputText pSize="small" formControlName="gstNumber" class="p-input-full" />
+  </div>
+
+  <div class="toggle-row">
+    <p-toggleswitch formControlName="isActive" inputId="branchActive" size="small" />
+    <label for="branchActive" class="toggle-label">Branch Active</label>
+  </div>
+
+  @if (!data) {
+    <div class="toggle-row">
+      <p-checkbox formControlName="createAdmin" inputId="createAdminChk" [binary]="true" size="small" (onChange)="onToggleAdmin()" />
+      <label for="createAdminChk" class="toggle-label">Create initial Branch Admin login</label>
+    </div>
+
+    @if (form.get('createAdmin')?.value) {
+      <div class="p-field">
+        <label class="p-field-label" for="adminName">Branch Admin Name</label>
+        <input id="adminName" pInputText pSize="small" formControlName="adminName" placeholder="e.g. Branch 4 Admin" class="p-input-full" />
+      </div>
+
+      <div class="p-field">
+        <label class="p-field-label" for="adminEmail">Branch Admin Email (Unique Login)</label>
+        <input id="adminEmail" pInputText pSize="small" type="email" formControlName="adminEmail" placeholder="admin.br4@hotel.com" class="p-input-full" />
+      </div>
+
+      <div class="p-field">
+        <label class="p-field-label" for="adminPassword">Branch Admin Password</label>
+        <p-password
+          formControlName="adminPassword"
+          inputId="adminPassword"
+          size="small"
+          [feedback]="false"
+          [toggleMask]="true"
+          [fluid]="true"
+          placeholder="Min 8 characters" />
+      </div>
+    }
+  }
+</form>
+
+<div class="p-dialog-actions">
+  <p-button label="Cancel" [text]="true" size="small" [disabled]="saving()" (onClick)="dialogRef.close()" />
+  <p-button
+    [label]="saving() ? 'Saving…' : 'Save'"
+    size="small"
+    [loading]="saving()"
+    [disabled]="form.invalid || saving()"
+    (onClick)="save()" />
+</div>

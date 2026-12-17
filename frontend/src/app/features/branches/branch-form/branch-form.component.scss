@@ -1,15 +1,18 @@
 .branch-form {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  padding-top: 8px;
-
+  padding-top: 4px;
 }
 
 .uppercase-input {
   text-transform: uppercase;
 }
 
-.mat-mdc-form-field-hint-wrapper{
- padding: 0px !important; 
+.toggle-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.toggle-label {
+  font-size: 13px;
+  cursor: pointer;
 }

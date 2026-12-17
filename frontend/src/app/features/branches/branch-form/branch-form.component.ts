@@ -1,27 +1,41 @@
-import { Component, Inject, OnInit, ChangeDetectionStrategy, ChangeDetectorRef } from '@angular/core';
-import { FormBuilder, FormGroup, Validators } from '@angular/forms';
-import { MAT_DIALOG_DATA, MatDialogRef } from '@angular/material/dialog';
-import { MatSnackBar } from '@angular/material/snack-bar';
+import { Component, OnInit, ChangeDetectionStrategy, DestroyRef, inject, signal } from '@angular/core';
+import { FormBuilder, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { ButtonModule } from 'primeng/button';
+import { CheckboxModule } from 'primeng/checkbox';
+import { DynamicDialogConfig, DynamicDialogRef } from 'primeng/dynamicdialog';
+import { InputTextModule } from 'primeng/inputtext';
+import { PasswordModule } from 'primeng/password';
+import { ToggleSwitchModule } from 'primeng/toggleswitch';
 import { BranchService } from '../branch.service';
+import { ToastService } from '../../../core/services/toast.service';
 
 @Component({
   selector: 'app-branch-form',
+  standalone: true,
+  imports: [
+    ReactiveFormsModule,
+    ButtonModule,
+    CheckboxModule,
+    InputTextModule,
+    PasswordModule,
+    ToggleSwitchModule,
+  ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './branch-form.component.html',
   styleUrls: ['./branch-form.component.scss'],
 })
 export class BranchFormComponent implements OnInit {
-  form!: FormGroup;
-  saving = false;
+  private readonly fb = inject(FormBuilder);
+  private readonly branchService = inject(BranchService);
+  private readonly toast = inject(ToastService);
+  private readonly destroyRef = inject(DestroyRef);
+  readonly dialogRef = inject(DynamicDialogRef);
+  readonly config = inject(DynamicDialogConfig);
+  readonly data: any = this.config.data;
 
-  constructor(
-    private fb: FormBuilder,
-    private branchService: BranchService,
-    private snack: MatSnackBar,
-    private cdr: ChangeDetectorRef,
-    public dialogRef: MatDialogRef<BranchFormComponent>,
-    @Inject(MAT_DIALOG_DATA) public data: any,
-  ) {}
+  form!: FormGroup;
+  readonly saving = signal(false);
 
   ngOnInit(): void {
     this.form = this.fb.group({
@@ -39,7 +53,7 @@ export class BranchFormComponent implements OnInit {
 
     if (!this.data) {
       this.onToggleAdmin();
-      this.form.get('code')?.valueChanges.subscribe((code: string) => {
+      this.form.get('code')?.valueChanges.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((code: string) => {
         const emailCtrl = this.form.get('adminEmail');
         if (code && emailCtrl && !emailCtrl.dirty) {
           emailCtrl.setValue(`admin.${code.trim().toLowerCase()}@hotel.com`);
@@ -61,12 +75,11 @@ export class BranchFormComponent implements OnInit {
     }
     emailCtrl?.updateValueAndValidity();
     passCtrl?.updateValueAndValidity();
-    this.cdr.markForCheck();
   }
 
   save(): void {
-    if (this.form.invalid) return;
-    this.saving = true;
+    if (this.form.invalid || this.saving()) return;
+    this.saving.set(true);
     const raw = this.form.value;
     const payload: any = {
       name: raw.name,
@@ -89,13 +102,12 @@ export class BranchFormComponent implements OnInit {
 
     obs.subscribe({
       next: () => {
-        this.saving = false;
+        this.saving.set(false);
         this.dialogRef.close(true);
       },
       error: (err) => {
-        this.saving = false;
-        this.snack.open(err.userMessage || 'Failed to save branch', 'OK', { duration: 4000 });
-        this.cdr.markForCheck();
+        this.saving.set(false);
+        this.toast.error(err.userMessage || 'Failed to save branch');
       },
     });
   }

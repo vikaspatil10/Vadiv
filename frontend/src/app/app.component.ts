@@ -1,115 +1,128 @@
-import { Component, HostListener, OnInit, ChangeDetectionStrategy, ChangeDetectorRef } from '@angular/core';
-import { Router, NavigationEnd } from '@angular/router';
-import { MatDialog } from '@angular/material/dialog';
-import { MatSnackBar } from '@angular/material/snack-bar';
+import { Component, HostListener, computed, effect, inject, signal, untracked, ChangeDetectionStrategy } from '@angular/core';
+import { CommonModule, NgTemplateOutlet, TitleCasePipe } from '@angular/common';
+import { FormsModule } from '@angular/forms';
+import { Router, NavigationEnd, RouterOutlet, RouterLink, RouterLinkActive } from '@angular/router';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { filter } from 'rxjs/operators';
+import { DialogService } from 'primeng/dynamicdialog';
+import { ButtonModule } from 'primeng/button';
+import { DrawerModule } from 'primeng/drawer';
+import { ProgressBarModule } from 'primeng/progressbar';
+import { SelectModule } from 'primeng/select';
+import { ToastModule } from 'primeng/toast';
+import { TooltipModule } from 'primeng/tooltip';
 import { AuthService } from './core/services/auth.service';
 import { AppSettingsService } from './core/services/app-settings.service';
 import { LoadingService } from './core/services/loading.service';
 import { SocketService } from './core/services/socket.service';
-import { Branch, User } from './core/models/user.model';
+import { ToastService } from './core/services/toast.service';
 import { ChangePasswordDialogComponent } from './shared/components/change-password-dialog/change-password-dialog.component';
 import { PrinterSettingsDialogComponent } from './shared/components/printer-settings-dialog/printer-settings-dialog.component';
 
+const ROUTE_TITLES: ReadonlyArray<readonly [string, string]> = [
+  ['/branches', 'Branches'],
+  ['/dashboard', 'Dashboard'],
+  ['/settings', 'Settings'],
+  ['/orders/new', 'New Order'],
+  ['/orders', 'Orders'],
+  ['/kds', 'Kitchen'],
+  ['/billing', 'Billing'],
+  ['/tables', 'Tables'],
+  ['/menu', 'Menu'],
+  ['/users', 'Users'],
+  ['/reports', 'Reports'],
+  ['/audit', 'Audit Logs'],
+];
+
 @Component({
   selector: 'app-root',
+  standalone: true,
+  imports: [
+    CommonModule,
+    NgTemplateOutlet,
+    TitleCasePipe,
+    FormsModule,
+    RouterOutlet,
+    RouterLink,
+    RouterLinkActive,
+    ButtonModule,
+    DrawerModule,
+    ProgressBarModule,
+    SelectModule,
+    ToastModule,
+    TooltipModule,
+  ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './app.component.html',
   styleUrls: ['./app.component.scss'],
 })
-export class AppComponent implements OnInit {
-  isAuthPage = true;
-  isMobile = window.innerWidth <= 960;
-  mobileNavOpen = false;
-  user: User | null = null;
-  branches: Branch[] = [];
-  activeBranchId: string | null = null;
-  settings: any = { restaurantName: 'Restaurant POS', currencySymbol: '₹' };
-  loading$ = this.loadingService.loading$;
+export class AppComponent {
+  private readonly router = inject(Router);
+  private readonly authService = inject(AuthService);
+  private readonly appSettings = inject(AppSettingsService);
+  private readonly loadingService = inject(LoadingService);
+  private readonly socketService = inject(SocketService);
+  private readonly dialog = inject(DialogService);
+  private readonly toast = inject(ToastService);
 
-  get isAdminOrSuper(): boolean {
-    return this.user?.role === 'admin' || this.user?.role === 'super_admin';
-  }
+  readonly isAuthPage = signal(true);
+  readonly isMobile = signal(window.innerWidth <= 960);
+  readonly isCompactToolbar = signal(window.innerWidth <= 600);
+  readonly mobileNavOpen = signal(false);
+  readonly currentPath = signal(window.location.pathname);
 
-  get isAdminOrCounter(): boolean {
-    return this.isAdminOrSuper || this.user?.role === 'counter_staff';
-  }
+  readonly loading = this.loadingService.loading;
+  readonly user = this.authService.currentUser;
+  readonly branches = this.authService.branches;
+  readonly activeBranchId = this.authService.activeBranchId;
+  readonly activeBranchLabel = this.authService.activeBranchName;
+  readonly settings = this.appSettings.settings;
 
-  get activeBranchLabel(): string {
-    return this.authService.getActiveBranchName();
-  }
+  readonly isAdminOrSuper = computed(() => {
+    const role = this.user()?.role;
+    return role === 'admin' || role === 'super_admin';
+  });
 
-  get pageTitle(): string {
-    const titles: Record<string, string> = {
-      '/branches': 'Branches',
-      '/dashboard': 'Dashboard',
-      '/settings': 'Settings',
-      '/orders/new': 'New Order',
-      '/orders': 'Orders',
-      '/kds': 'Kitchen',
-      '/billing': 'Billing',
-      '/tables': 'Tables',
-      '/menu': 'Menu',
-      '/users': 'Users',
-      '/reports': 'Reports',
-      '/audit': 'Audit Logs',
-    };
-    const path = this.router.url || window.location.pathname;
-    return Object.entries(titles).find(([k]) => path.startsWith(k))?.[1] || 'Restaurant POS';
-  }
+  readonly isAdminOrCounter = computed(() => {
+    const role = this.user()?.role;
+    return role === 'admin' || role === 'super_admin' || role === 'counter_staff';
+  });
 
-  constructor(
-    private router: Router,
-    private authService: AuthService,
-    private appSettings: AppSettingsService,
-    private loadingService: LoadingService,
-    private socketService: SocketService,
-    private dialog: MatDialog,
-    private snack: MatSnackBar,
-    private cdr: ChangeDetectorRef,
-  ) {}
+  readonly pageTitle = computed(() => {
+    const path = this.currentPath();
+    return ROUTE_TITLES.find(([prefix]) => path.startsWith(prefix))?.[1] || 'Vadhiv Akkha Masoor';
+  });
 
-  ngOnInit(): void {
-    this.appSettings.settings$.subscribe(s => {
-      this.settings = s;
-      this.cdr.markForCheck();
-    });
-
-    this.router.events.pipe(filter(e => e instanceof NavigationEnd)).subscribe((e: any) => {
+  constructor() {
+    this.router.events.pipe(
+      filter((e): e is NavigationEnd => e instanceof NavigationEnd),
+      takeUntilDestroyed(),
+    ).subscribe(e => {
       const url = e.urlAfterRedirects || e.url || '';
-      this.isAuthPage = url.startsWith('/auth') || url === '/';
-      this.user = this.authService.getCurrentUser();
-      this.cdr.markForCheck();
+      this.currentPath.set(url);
+      this.isAuthPage.set(url.startsWith('/auth') || url === '/');
     });
 
-    this.authService.branches$.subscribe(branches => {
-      this.branches = branches;
-      this.cdr.markForCheck();
-    });
-
-    this.authService.activeBranchId$.subscribe(branchId => {
-      this.activeBranchId = branchId;
-      if (branchId && this.authService.getCurrentUser()) {
-        this.appSettings.load();
-        this.socketService.connect();
-      }
-      this.cdr.markForCheck();
-    });
-
-    this.authService.currentUser$.subscribe(u => {
-      this.user = u;
-      if (u) {
-        if (u.role === 'super_admin') {
+    effect(() => {
+      const u = this.user();
+      untracked(() => {
+        if (u?.role === 'super_admin') {
           this.authService.loadBranches().subscribe();
+        } else if (!u) {
+          this.socketService.disconnect();
         }
-        if (this.authService.getActiveBranchId()) {
+      });
+    });
+
+    effect(() => {
+      const u = this.user();
+      const branchId = this.activeBranchId();
+      if (u && branchId) {
+        untracked(() => {
           this.appSettings.load();
           this.socketService.connect();
-        }
-      } else {
-        this.socketService.disconnect();
+        });
       }
-      this.cdr.markForCheck();
     });
   }
 
@@ -132,31 +145,43 @@ export class AppComponent implements OnInit {
 
   @HostListener('window:resize')
   onResize(): void {
-    this.isMobile = window.innerWidth <= 960;
-    if (!this.isMobile) this.mobileNavOpen = false;
-    this.cdr.markForCheck();
+    const w = window.innerWidth;
+    const mobile = w <= 960;
+    this.isMobile.set(mobile);
+    this.isCompactToolbar.set(w <= 600);
+    if (!mobile) this.mobileNavOpen.set(false);
   }
 
-  toggleMobileNav(): void { this.mobileNavOpen = !this.mobileNavOpen; }
-  closeMobileNav(): void { if (this.isMobile) this.mobileNavOpen = false; }
+  toggleMobileNav(): void { this.mobileNavOpen.update(v => !v); }
+  closeMobileNav(): void { if (this.isMobile()) this.mobileNavOpen.set(false); }
+
   openPrinterSettings(): void {
     this.closeMobileNav();
     this.dialog.open(PrinterSettingsDialogComponent, {
+      header: 'Thermal Printer Setup (This Device)',
       width: '460px',
-      maxWidth: 'calc(100vw - 32px)',
+      modal: true,
+      dismissableMask: true,
     });
   }
+
   openChangePassword(): void {
     this.closeMobileNav();
     const ref = this.dialog.open(ChangePasswordDialogComponent, {
+      header: 'Change My Password',
       width: '420px',
-      maxWidth: 'calc(100vw - 32px)',
+      modal: true,
+      dismissableMask: true,
     });
-    ref.afterClosed().subscribe(changed => {
+    ref?.onClose.subscribe(changed => {
       if (changed) {
-        this.snack.open('Password updated successfully', 'OK', { duration: 3500 });
+        this.toast.success('Password updated successfully');
       }
     });
   }
-  logout(): void { this.closeMobileNav(); this.authService.logout(); }
+
+  logout(): void {
+    this.closeMobileNav();
+    this.authService.logout();
+  }
 }

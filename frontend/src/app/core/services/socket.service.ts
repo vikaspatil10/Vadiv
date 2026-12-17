@@ -1,4 +1,4 @@
-import { Injectable, NgZone, OnDestroy } from '@angular/core';
+import { Injectable, NgZone, OnDestroy, inject, signal } from '@angular/core';
 import { BehaviorSubject, Observable, Subject, interval } from 'rxjs';
 import { filter } from 'rxjs/operators';
 import { io, Socket } from 'socket.io-client';
@@ -7,6 +7,9 @@ import { AuthService } from './auth.service';
 
 @Injectable({ providedIn: 'root' })
 export class SocketService implements OnDestroy {
+  private readonly authService = inject(AuthService);
+  private readonly ngZone = inject(NgZone);
+
   private socket!: Socket;
   private connectedToken: string | null = null;
   private connectedBranchId: string | null = null;
@@ -14,10 +17,12 @@ export class SocketService implements OnDestroy {
   private connected$ = new BehaviorSubject<boolean>(false);
   private eventSubjects = new Map<string, Subject<unknown>>();
 
+  /** Angular 21 Signal tracking real-time socket connectivity */
+  readonly connectedSignal = signal(false);
   connected = this.connected$.asObservable();
 
   get isConnected(): boolean {
-    return this.connected$.value;
+    return this.connectedSignal();
   }
 
   /**
@@ -38,7 +43,7 @@ export class SocketService implements OnDestroy {
     );
   }
 
-  constructor(private authService: AuthService, private ngZone: NgZone) {}
+  constructor() {}
 
   connect(): void {
     const token = this.authService.token;
@@ -86,11 +91,17 @@ export class SocketService implements OnDestroy {
         this.connectedBranchId = currentBranchId;
         socket.emit('branch:switch', { branchId: currentBranchId });
       }
-      this.ngZone.run(() => this.connected$.next(true));
+      this.ngZone.run(() => {
+        this.connectedSignal.set(true);
+        this.connected$.next(true);
+      });
     });
 
     this.socket.on('disconnect', () => {
-      this.ngZone.run(() => this.connected$.next(false));
+      this.ngZone.run(() => {
+        this.connectedSignal.set(false);
+        this.connected$.next(false);
+      });
     });
 
     this.socket.onAny((event: string, payload: unknown) => {
@@ -131,7 +142,10 @@ export class SocketService implements OnDestroy {
     this.socket?.disconnect();
     this.connectedToken = null;
     this.connectedBranchId = null;
-    this.ngZone.run(() => this.connected$.next(false));
+    this.ngZone.run(() => {
+      this.connectedSignal.set(false);
+      this.connected$.next(false);
+    });
   }
 
   on<T>(event: string): Observable<T> {

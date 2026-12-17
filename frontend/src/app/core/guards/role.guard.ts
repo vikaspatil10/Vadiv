@@ -1,16 +1,15 @@
-import { Injectable } from '@angular/core';
-import { CanActivate, ActivatedRouteSnapshot, Router } from '@angular/router';
+import { inject } from '@angular/core';
+import { CanActivateFn, Router } from '@angular/router';
 import { AuthService } from '../services/auth.service';
 
-@Injectable({ providedIn: 'root' })
-export class RoleGuard implements CanActivate {
-  constructor(private authService: AuthService, private router: Router) {}
+export const roleGuard: CanActivateFn = (route) => {
+  const authService = inject(AuthService);
+  const router = inject(Router);
+  const requiredRoles: string[] = route.data['roles'] ?? [];
+  const user = authService.currentUser();
 
-  canActivate(route: ActivatedRouteSnapshot): boolean {
-    const requiredRoles: string[] = route.data['roles'] ?? [];
-    const user = this.authService.getCurrentUser();
-    if (user && (requiredRoles.length === 0 || requiredRoles.includes(user.role))) return true;
-    this.router.navigate(['/403']);
-    return false;
+  if (user && (requiredRoles.length === 0 || requiredRoles.includes(user.role))) {
+    return true;
   }
-}
+  return router.createUrlTree(['/403']);
+};

@@ -1,293 +1,353 @@
 <div class="pos-root">
 
   <!-- ══ STEP 1: Select Table or Parcel First ══ -->
-  <div *ngIf="!canEditCart" class="table-select-page">
-    <div class="table-select-header">
-      <div>
-        <h2 style="margin:0">Select Table or Parcel</h2>
-        <p style="margin:4px 0 0;color:#666;font-size:13px">
-          Tap a table or Parcel to start taking the order
-        </p>
+  @if (!canEditCart()) {
+    <div class="table-select-page">
+      <div class="table-select-header">
+        <div>
+          <h2 style="margin:0">Select Table or Parcel</h2>
+          <p style="margin:4px 0 0;color:#666;font-size:13px">
+            Tap a table or Parcel to start taking the order
+          </p>
+        </div>
+        <div class="step1-actions">
+          <p-button label="Back to Orders" icon="pi pi-arrow-left" size="small" [outlined]="true" routerLink="/orders"></p-button>
+          <p-button [label]="refreshingTables() ? 'Refreshing…' : 'Refresh'" icon="pi pi-refresh" size="small" [outlined]="true"
+            [loading]="refreshingTables()" [disabled]="refreshingTables() || loadingTables()" (onClick)="loadTables()"></p-button>
+        </div>
       </div>
-      <div class="step1-actions">
-        <button mat-stroked-button routerLink="/orders">
-          <mat-icon>arrow_back</mat-icon> Back to Orders
-        </button>
-        <button mat-stroked-button [disabled]="refreshingTables || loadingTables" (click)="loadTables()">
-          <mat-spinner *ngIf="refreshingTables" diameter="16" class="btn-spinner"></mat-spinner>
-          <mat-icon *ngIf="!refreshingTables">refresh</mat-icon>
-          {{ refreshingTables ? 'Refreshing…' : 'Refresh' }}
-        </button>
-      </div>
+
+      @if (loadingTables() && tableSections().length === 0) {
+        <app-loading-spinner></app-loading-spinner>
+      }
+
+      @if (!loadingTables() || tableSections().length > 0) {
+        <!-- Takeaway / Parcel Section (Full-Width Easy Tap Banner) -->
+        <div class="section-block">
+          <div class="section-title">Takeaway</div>
+          <div class="table-card parcel parcel-banner" (click)="selectParcel()">
+            <i class="pi pi-shopping-bag parcel-icon"></i>
+            <div>
+              <div class="t-num">Parcel / Takeaway</div>
+              <div class="t-sec">Tap here for takeaway order (no table needed)</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Dine-In Table Sections -->
+        @for (section of tableSections(); track section.name) {
+          <div class="section-block">
+            <div class="section-title">{{ section.name | titlecase }}</div>
+            <div class="table-grid">
+              @for (t of section.tables; track t._id) {
+                <div class="table-card {{ t.status }}" (click)="selectTable(t)">
+                  <span class="t-num">{{ formatTableLabel(t.tableNumber) }}</span>
+                  <span class="t-sec">{{ t.capacity }} Seats</span>
+                  <span class="t-status">{{ t.status }}</span>
+                  @if (t.activeOrderCount > 0) {
+                    <span class="t-badge">{{ t.activeOrderCount }} active</span>
+                  }
+                </div>
+              }
+            </div>
+          </div>
+        }
+      }
     </div>
-
-    <app-loading-spinner *ngIf="loadingTables && tableSections.length === 0"></app-loading-spinner>
-
-    <ng-container *ngIf="!loadingTables || tableSections.length > 0">
-      <!-- Takeaway / Parcel Section (Full-Width Easy Tap Banner) -->
-      <div class="section-block">
-        <div class="section-title">Takeaway</div>
-        <div class="table-card parcel parcel-banner" (click)="selectParcel()">
-          <mat-icon class="parcel-icon">takeout_dining</mat-icon>
-          <div>
-            <div class="t-num">Parcel / Takeaway</div>
-            <div class="t-sec">Tap here for takeaway order (no table needed)</div>
-          </div>
-        </div>
-      </div>
-
-      <!-- Dine-In Table Sections -->
-      <div *ngFor="let section of tableSections" class="section-block">
-        <div class="section-title">{{ section.name | titlecase }}</div>
-        <div class="table-grid">
-          <div *ngFor="let t of section.tables"
-            class="table-card {{ t.status }}"
-            (click)="selectTable(t)">
-            <span class="t-num">{{ formatTableLabel(t.tableNumber) }}</span>
-            <span class="t-sec">{{ t.capacity }} Seats</span>
-            <span class="t-status">{{ t.status }}</span>
-            <span *ngIf="t.activeOrderCount > 0" class="t-badge">{{ t.activeOrderCount }} active</span>
-          </div>
-        </div>
-      </div>
-    </ng-container>
-  </div>
+  }
 
   <!-- ══ STEP 2: Menu + Cart for Selected Table / Parcel ══ -->
-  <ng-container *ngIf="canEditCart">
+  @if (canEditCart()) {
     <!-- Context Bar -->
-    <div class="context-bar" [class.mobile-cart-mode]="mobileView === 'cart'">
-      <button mat-stroked-button (click)="backToTableSelection()">
-        <mat-icon>arrow_back</mat-icon> Change Table
-      </button>
-
-      <div class="context-target" [style.color]="orderType === 'parcel' ? '#4a148c' : '#6a4101'">
-        <mat-icon>{{ orderType === 'parcel' ? 'takeout_dining' : 'table_restaurant' }}</mat-icon>
-        <span *ngIf="orderType === 'parcel'">Parcel / Takeaway</span>
-        <span *ngIf="orderType === 'dine_in'">{{ formatTableLabel(selectedTable?.tableNumber) }} · {{ selectedTable?.section || 'Dine-In' }}</span>
-      </div>
-
-      <ng-container *ngIf="activeOrder">
-        <span class="context-order-num">{{ activeOrder.orderNumber }}</span>
-        <app-status-badge [status]="activeOrder.status"></app-status-badge>
-      </ng-container>
-
-      <span class="spacer"></span>
-
-      <button *ngIf="orderType === 'parcel' && activeOrder" mat-stroked-button color="primary" (click)="startNewParcel()">
-        <mat-icon>add</mat-icon> New Parcel
-      </button>
-      <button *ngIf="activeOrder" mat-stroked-button color="primary" (click)="printActiveKot()">
-        <mat-icon>print</mat-icon> Print KOT
-      </button>
-      <button *ngIf="activeOrder && canBill" mat-raised-button color="primary" (click)="goToBill()">
-        <mat-icon>receipt</mat-icon> Bill
-      </button>
-    </div>
+    
 
     <!-- POS Body -->
     <div class="pos-body">
-      <!-- Category Sidebar (hidden on mobile when viewing cart) -->
-      <div class="cat-sidebar" [class.mobile-hidden]="mobileView === 'cart'">
+      <!-- Category Sidebar -->
+      <div class="cat-sidebar" [class.mobile-hidden]="mobileView() === 'cart'">
         <div class="cat-heading">Categories</div>
-        <div class="cat-item" [class.active]="selectedCatId===''" (click)="selectCat('')">
+        <div class="cat-item" [class.active]="selectedCatId() === ''" (click)="selectCat('')">
           <span class="cat-name">All Items</span>
-          <span class="cat-count">({{ allItems.length }})</span>
+          <span class="cat-count">({{ allItems().length }})</span>
         </div>
-        <div *ngFor="let cat of categories" class="cat-item"
-          [class.active]="selectedCatId===cat._id" (click)="selectCat(cat._id)">
-          <span class="cat-name">{{ cat.name }}</span>
-          <span class="cat-count">({{ countByCat(cat._id) }})</span>
-        </div>
+        @for (cat of categories(); track cat._id) {
+          <div class="cat-item" [class.active]="selectedCatId() === cat._id" (click)="selectCat(cat._id)">
+            <span class="cat-name">{{ cat.name }}</span>
+            <span class="cat-count">({{ countByCat(cat._id) }})</span>
+          </div>
+        }
       </div>
 
       <!-- Menu Grid -->
-      <div class="menu-area" [class.mobile-hidden]="mobileView === 'cart'">
+      <div class="menu-area" [class.mobile-hidden]="mobileView() === 'cart'">
         <div class="menu-toolbar">
-          <mat-form-field class="search-field" appearance="outline" subscriptSizing="dynamic">
-            <mat-label>Search item…</mat-label>
-            <input matInput [(ngModel)]="searchQ" (ngModelChange)="applyFilter()">
-            <button *ngIf="searchQ" mat-icon-button matSuffix type="button" aria-label="Clear search"
-                    (click)="searchQ=''; applyFilter()">
-              <mat-icon style="font-size:18px">close</mat-icon>
-            </button>
-            <mat-icon *ngIf="!searchQ" matSuffix style="font-size:18px">search</mat-icon>
-          </mat-form-field>
-          <div class="food-filter-group">
-            <button mat-stroked-button [color]="foodF==='' ? 'primary' : ''" [class.active-food]="foodF===''" (click)="setFoodF('')">All</button>
-            <button mat-stroked-button [color]="foodF==='veg' ? 'primary' : ''" [class.active-food]="foodF==='veg'" (click)="setFoodF('veg')">
-              <span class="food-dot veg"></span>Veg
-            </button>
-            <button mat-stroked-button [color]="foodF==='non-veg' ? 'primary' : ''" [class.active-food]="foodF==='non-veg'" (click)="setFoodF('non-veg')">
-              <span class="food-dot non-veg"></span>Non-Veg
-            </button>
-            <span class="items-count-label">{{ filteredItems.length }} items</span>
+          <div class="mobile-cat-select">
+            <p-select
+              [ngModel]="selectedCatId()"
+              (ngModelChange)="selectCat($event)"
+              [options]="categoryOptions()"
+              optionLabel="label"
+              optionValue="value"
+              size="small"
+              [fluid]="true"
+              appendTo="body"
+              ariaLabel="Filter by category" />
           </div>
+          <div class="search-field">
+            <p-iconfield>
+              <p-inputicon styleClass="pi pi-search"></p-inputicon>
+              <input pInputText pSize="small" [ngModel]="searchQ()" (ngModelChange)="searchQ.set($event)"
+                placeholder="Search item…" class="p-input-full">
+              @if (searchQ()) {
+                <p-inputicon styleClass="pi pi-times cursor-pointer" (click)="searchQ.set('')"></p-inputicon>
+              }
+            </p-iconfield>
+          </div>
+          <div class="context-bar" [class.mobile-cart-mode]="mobileView() === 'cart'">
+      <p-button label="Change Table" icon="pi pi-arrow-left" size="small" [outlined]="true" (onClick)="backToTableSelection()"></p-button>
+
+      <div class="context-target" [style.color]="orderType() === 'parcel' ? '#4a148c' : '#6a4101'">
+        <i class="pi" [class.pi-shopping-bag]="orderType() === 'parcel'" [class.pi-objects-column]="orderType() !== 'parcel'"></i>
+        @if (orderType() === 'parcel') {
+          <span>Parcel / Takeaway</span>
+        } @else {
+          <span>{{ formatTableLabel(selectedTable()?.tableNumber) }} · {{ selectedTable()?.section || 'Dine-In' }}</span>
+        }
+      </div>
+
+      @if (activeOrder(); as ao) {
+        <span class="context-order-num">{{ ao.orderNumber }}</span>
+        <app-status-badge [status]="ao.status"></app-status-badge>
+      }
+
+      <span class="spacer"></span>
+
+      @if (orderType() === 'parcel' && activeOrder()) {
+        <p-button label="New Parcel" icon="pi pi-plus" size="small" [outlined]="true" (onClick)="startNewParcel()"></p-button>
+      }
+      @if (activeOrder()) {
+        <p-button label="Print KOT" icon="pi pi-print" size="small" [outlined]="true" (onClick)="printActiveKot()"></p-button>
+      }
+      @if (activeOrder() && canBill()) {
+        <p-button label="Bill" icon="pi pi-receipt" size="small" (onClick)="goToBill()"></p-button>
+      }
+    </div>
+          <!-- <div class="food-filter-wrap">
+            <p-select
+              [ngModel]="foodF()"
+              (ngModelChange)="setFoodF($event || '')"
+              [options]="foodTypeOptions"
+              optionLabel="label"
+              optionValue="value"
+              size="small"
+              appendTo="body"
+              styleClass="food-type-select"
+              ariaLabel="Filter by food type">
+              <ng-template #selectedItem let-opt>
+                @if (opt) {
+                  <span style="display:inline-flex;align-items:center;gap:6px">
+                    @if (opt.dot) {
+                      <span class="food-dot" [style.background]="opt.dot" style="margin:0"></span>
+                    }
+                    <span>{{ opt.label }}</span>
+                  </span>
+                }
+              </ng-template>
+              <ng-template #item let-opt>
+                <span style="display:inline-flex;align-items:center;gap:6px">
+                  @if (opt.dot) {
+                    <span class="food-dot" [style.background]="opt.dot" style="margin:0"></span>
+                  }
+                  <span>{{ opt.label }}</span>
+                </span>
+              </ng-template>
+            </p-select>
+            <span class="items-count-label">{{ filteredItems().length }} items</span>
+          </div> -->
         </div>
 
         <div class="menu-grid">
-          <app-loading-spinner *ngIf="loadingMenu && allItems.length === 0" style="grid-column:1/-1"></app-loading-spinner>
-          <div *ngFor="let item of filteredItems"
-            class="item-card"
-            [class.unavailable]="!item.available"
-            [class.in-cart]="getCartQty(item._id) > 0"
-            (click)="addToCart(item)">
-            <div class="item-top-row">
-              <div style="display:flex;align-items:center">
-                <span class="food-dot" [class.veg]="item.foodType==='veg'" [class.non-veg]="item.foodType==='non-veg'" [class.vegan]="item.foodType==='vegan'"></span>
-                <span class="food-type-text">{{ item.foodType }}</span>
+          @if (loadingMenu() && allItems().length === 0) {
+            <app-loading-spinner style="grid-column:1/-1"></app-loading-spinner>
+          }
+          @for (item of filteredItems(); track item._id) {
+            <div class="item-card"
+              [class.unavailable]="!item.available"
+              [class.in-cart]="getCartQty(item._id) > 0"
+              (click)="addToCart(item)">
+              <div class="item-top-row">
+                <div style="display:flex;align-items:center">
+                  <span class="food-dot" [class.veg]="item.foodType==='veg'" [class.non-veg]="item.foodType==='non-veg'" [class.vegan]="item.foodType==='vegan'"></span>
+                  <span class="food-type-text">{{ item.foodType }}</span>
+                </div>
+                @if (getCartQty(item._id) > 0) {
+                  <span class="card-qty-badge">{{ getCartQty(item._id) }}×</span>
+                }
               </div>
-              <span *ngIf="getCartQty(item._id) > 0" class="card-qty-badge">{{ getCartQty(item._id) }}×</span>
-            </div>
-            <div class="item-name">{{ item.name }}</div>
-            <div class="item-bottom-row">
-              <div class="item-price">₹{{ item.price }}</div>
-              <div *ngIf="getCartQty(item._id) > 0" class="card-stepper" (click)="$event.stopPropagation()">
-                <button type="button" class="mini-step-btn" aria-label="Decrease quantity" (click)="decMenu(item, $event)">−</button>
-                <button type="button" class="mini-step-btn" aria-label="Increase quantity" (click)="incMenu(item, $event)">+</button>
+              <div class="item-name">{{ item.name }}</div>
+              <div class="item-bottom-row">
+                <div class="item-price">₹{{ item.price }}</div>
+                @if (getCartQty(item._id) > 0) {
+                  <div class="card-stepper" (click)="$event.stopPropagation()">
+                    <button type="button" class="mini-step-btn" aria-label="Decrease quantity" (click)="decMenu(item, $event)">−</button>
+                    <button type="button" class="mini-step-btn" aria-label="Increase quantity" (click)="incMenu(item, $event)">+</button>
+                  </div>
+                }
               </div>
             </div>
-          </div>
-          <div *ngIf="!loadingMenu && filteredItems.length===0" style="grid-column:1/-1;text-align:center;padding:40px;color:#bbb">
-            <mat-icon style="font-size:36px;width:36px;height:36px">search_off</mat-icon>
-            <p>No items found</p>
-          </div>
+          }
+          @if (!loadingMenu() && filteredItems().length === 0) {
+            <div style="grid-column:1/-1;text-align:center;padding:40px;color:#999">
+              <i class="pi pi-search" style="font-size:28px"></i>
+              <p>No items found</p>
+            </div>
+          }
         </div>
 
         <!-- Mobile sticky cart dock -->
-        <div *ngIf="cart.length > 0 || activeOrder" class="mobile-cart-dock">
-          <div style="min-width:0">
-            <div style="font-size:12px;color:#666">
-              {{ cart.length ? (cart.length + ' new item' + (cart.length > 1 ? 's' : '')) : (activeOrderItems.length + ' order item' + (activeOrderItems.length !== 1 ? 's' : '')) }}
+        @if (cart().length > 0 || activeOrder()) {
+          <div class="mobile-cart-dock">
+            <div style="min-width:0">
+              <div style="font-size:12px;color:#666">
+                {{ cart().length ? (cart().length + ' new item' + (cart().length > 1 ? 's' : '')) : (activeOrderItems().length + ' order item' + (activeOrderItems().length !== 1 ? 's' : '')) }}
+              </div>
+              <div style="font-size:16px;font-weight:700;color:#1a237e">
+                ₹{{ (cart().length ? grandTotal() : activeOrderTotal()) | number:'1.2-2' }}
+              </div>
             </div>
-            <div style="font-size:16px;font-weight:700;color:#1a237e">
-              ₹{{ (cart.length ? grandTotal : activeOrderTotal) | number:'1.2-2' }}
-            </div>
+            <p-button [label]="cart().length ? ('View Order (' + cart().length + ')') : 'View Order'"
+              icon="pi pi-shopping-cart" size="small" styleClass="dock-cta-btn" (onClick)="mobileView.set('cart')"></p-button>
           </div>
-          <button mat-raised-button color="primary" class="dock-cta-btn" (click)="mobileView = 'cart'">
-            <mat-icon>shopping_cart</mat-icon>
-            {{ cart.length ? ('View Order (' + cart.length + ')') : 'View Order' }}
-          </button>
-        </div>
+        }
       </div>
 
       <!-- Cart Panel -->
-      <div class="cart-panel" [class.mobile-hidden]="mobileView === 'menu'">
+      <div class="cart-panel" [class.mobile-hidden]="mobileView() === 'menu'">
         <div class="cart-header">
           <div class="cart-header-left">
-            <button class="mobile-cart-button" mat-stroked-button (click)="mobileView = 'menu'">
-              <mat-icon>arrow_back</mat-icon> Back to Menu
-            </button>
+            <span class="mobile-cart-button-wrap">
+              <p-button label="Back to Menu" icon="pi pi-arrow-left" size="small" [outlined]="true"
+                (onClick)="mobileView.set('menu')"></p-button>
+            </span>
             <span class="cart-title-text">
-              {{ orderType === 'parcel' ? 'Parcel Order' : formatTableLabel(selectedTable?.tableNumber) }}
+              {{ orderType() === 'parcel' ? 'Parcel Order' : formatTableLabel(selectedTable()?.tableNumber) }}
             </span>
           </div>
-          <button *ngIf="cart.length > 0" mat-stroked-button class="clear-cart-btn" (click)="clearCart()" aria-label="Clear new items">
-            <mat-icon>delete_sweep</mat-icon> Clear
-          </button>
+          @if (cart().length > 0) {
+            <p-button label="Clear" icon="pi pi-trash" size="small" [text]="true"
+              styleClass="clear-cart-btn" ariaLabel="Clear new items" (onClick)="clearCart()"></p-button>
+          }
         </div>
 
         <!-- Active order summary bar -->
-        <div *ngIf="activeOrder" class="order-info">
-          <div>
-            <mat-icon style="font-size:13px;vertical-align:middle;color:#e65100">receipt_long</mat-icon>
-            <strong>{{ activeOrder.orderNumber }}</strong>
+        @if (activeOrder(); as ao) {
+          <div class="order-info">
+            <div style="display:flex;align-items:center;gap:6px">
+              <i class="pi pi-receipt" style="font-size:13px;color:#e65100"></i>
+              <strong>{{ ao.orderNumber }}</strong>
+            </div>
+            <span style="color:#1565c0;cursor:pointer;font-size:12px;font-weight:600" (click)="viewOrder()">All Orders ›</span>
           </div>
-          <span style="color:#1565c0;cursor:pointer;font-size:12px;font-weight:600" (click)="viewOrder()">All Orders ›</span>
-        </div>
+        }
 
         <!-- Items list: Existing Order Items + New Cart Items -->
         <div class="cart-items">
-          <ng-container *ngIf="activeOrderItems.length > 0">
-            <div class="section-sub">Current Order Items ({{ activeOrderItems.length }})</div>
-            <div *ngFor="let item of activeOrderItems" class="cart-row existing-row">
-              <div style="flex:1;min-width:0">
-                <div class="cart-item-name">{{ item.menuItemSnapshot?.name }}</div>
-                <div class="cart-item-sub">
-                  ₹{{ item.menuItemSnapshot?.price }} × {{ item.quantity }}
-                  <span *ngIf="item.specialInstructions"> · {{ item.specialInstructions }}</span>
+          @if (activeOrderItems().length > 0) {
+            <div class="section-sub">Current Order Items ({{ activeOrderItems().length }})</div>
+            @for (item of activeOrderItems(); track item._id || $index) {
+              <div class="cart-row existing-row">
+                <div style="flex:1;min-width:0">
+                  <div class="cart-item-name">{{ item.menuItemSnapshot?.name }}</div>
+                  <div class="cart-item-sub">
+                    ₹{{ item.menuItemSnapshot?.price }} × {{ item.quantity }}
+                    @if (item.specialInstructions) {
+                      <span> · {{ item.specialInstructions }}</span>
+                    }
+                  </div>
                 </div>
+                @if (item.status === 'pending') {
+                  <div class="qty-ctrl">
+                    <button class="qty-btn" [disabled]="updatingItemId() === item._id" (click)="decExisting(item)">−</button>
+                    <span class="qty-num">{{ item.quantity }}</span>
+                    <button class="qty-btn" [disabled]="updatingItemId() === item._id" (click)="incExisting(item)">+</button>
+                  </div>
+                } @else {
+                  <span style="font-size:12px;font-weight:700">×{{ item.quantity }}</span>
+                }
               </div>
-              <div class="qty-ctrl" *ngIf="item.status === 'pending'">
-                <button class="qty-btn" [disabled]="updatingItemId === item._id" (click)="decExisting(item)">−</button>
+            }
+          }
+
+          @if (cart().length > 0) {
+            <div class="section-sub">
+              {{ activeOrder() ? 'New Items to Add' : 'Order Items' }}
+            </div>
+          }
+
+          @if (cart().length === 0 && activeOrderItems().length === 0) {
+            <div class="empty-cart-box">
+              <i class="pi pi-shopping-cart"></i>
+              <p>Tap menu items to add</p>
+            </div>
+          }
+
+          @if (cart().length === 0 && activeOrderItems().length > 0) {
+            <div class="add-more-hint">
+              Tap Back to Menu to add more items
+            </div>
+          }
+
+          @for (item of cart(); track item.menuItemId; let i = $index) {
+            <div class="cart-row">
+              <div style="flex:1;min-width:0">
+                <div class="cart-item-name">{{ item.name }}</div>
+                <div class="cart-item-sub">₹{{ item.price }} × {{ item.quantity }}</div>
+                @if (item.showNote) {
+                  <input pInputText pSize="small" [(ngModel)]="item.specialInstructions"
+                    placeholder="Kitchen note (e.g. less spicy)…"
+                    class="note-input">
+                }
+              </div>
+              <div class="qty-ctrl">
+                <button class="qty-btn" (click)="dec(item,i)">−</button>
                 <span class="qty-num">{{ item.quantity }}</span>
-                <button class="qty-btn" [disabled]="updatingItemId === item._id" (click)="incExisting(item)">+</button>
+                <button class="qty-btn" (click)="inc(item)">+</button>
               </div>
-              <span *ngIf="item.status !== 'pending'" style="font-size:12px;font-weight:700">×{{ item.quantity }}</span>
+              <p-button label="Note" icon="pi pi-pencil" size="small" [outlined]="!item.specialInstructions"
+                (onClick)="item.showNote=!item.showNote"></p-button>
             </div>
-          </ng-container>
-
-          <div *ngIf="cart.length > 0" class="section-sub">
-            {{ activeOrder ? 'New Items to Add' : 'Order Items' }}
-          </div>
-
-          <div *ngIf="cart.length===0 && activeOrderItems.length===0" class="empty-cart-box">
-            <mat-icon>add_shopping_cart</mat-icon>
-            <p>Tap menu items to add</p>
-          </div>
-
-          <div *ngIf="cart.length===0 && activeOrderItems.length>0" class="add-more-hint">
-            Tap Back to Menu to add more items
-          </div>
-
-          <div *ngFor="let item of cart; let i=index" class="cart-row">
-            <div style="flex:1;min-width:0">
-              <div class="cart-item-name">{{ item.name }}</div>
-              <div class="cart-item-sub">₹{{ item.price }} × {{ item.quantity }}</div>
-              <input *ngIf="item.showNote" [(ngModel)]="item.specialInstructions"
-                placeholder="Kitchen note (e.g. less spicy)…"
-                class="note-input">
-            </div>
-            <div class="qty-ctrl">
-              <button class="qty-btn" (click)="dec(item,i)">−</button>
-              <span class="qty-num">{{ item.quantity }}</span>
-              <button class="qty-btn" (click)="inc(item)">+</button>
-            </div>
-            <button mat-stroked-button class="note-btn" [color]="item.specialInstructions ? 'primary' : ''" (click)="item.showNote=!item.showNote">
-              <mat-icon>edit_note</mat-icon> Note
-            </button>
-          </div>
+          }
         </div>
 
         <!-- Footer -->
         <div class="cart-footer">
-          <ng-container *ngIf="cart.length > 0 || !activeOrder">
-            <div class="total-line"><span>{{ activeOrder ? 'New Items Subtotal' : 'Subtotal' }}</span><span>₹{{ subtotal | number:'1.2-2' }}</span></div>
-            <div class="total-line"><span>GST</span><span>₹{{ totalGst | number:'1.2-2' }}</span></div>
-            <div class="grand-line"><span>{{ activeOrder ? 'New Items Total' : 'Total' }}</span><span>₹{{ grandTotal | number:'1.2-2' }}</span></div>
+          @if (cart().length > 0 || !activeOrder()) {
+            <div class="total-line"><span>{{ activeOrder() ? 'New Items Subtotal' : 'Subtotal' }}</span><span>₹{{ subtotal() | number:'1.2-2' }}</span></div>
+            <div class="total-line"><span>GST</span><span>₹{{ totalGst() | number:'1.2-2' }}</span></div>
+            <div class="grand-line"><span>{{ activeOrder() ? 'New Items Total' : 'Total' }}</span><span>₹{{ grandTotal() | number:'1.2-2' }}</span></div>
             <div style="display:flex;flex-direction:column;gap:8px">
-              <button mat-raised-button color="primary"
-                class="place-kot-btn"
-                [disabled]="cart.length===0 || placing"
-                (click)="placeOrder(true)">
-                <mat-spinner *ngIf="placing" diameter="18" class="btn-spinner"></mat-spinner>
-                <mat-icon *ngIf="!placing">print</mat-icon>
-                {{ placing ? 'Saving…' : (activeOrder ? 'Add & Print KOT' : 'Save & Print KOT') }}
-              </button>
-              <button mat-stroked-button color="primary"
-                class="place-only-btn"
-                [disabled]="cart.length===0 || placing"
-                (click)="placeOrder(false)">
-                <mat-spinner *ngIf="placing" diameter="16" class="btn-spinner"></mat-spinner>
-                <mat-icon *ngIf="!placing">{{ activeOrder ? 'add_circle' : 'send' }}</mat-icon>
-                {{ placing ? 'Saving…' : (activeOrder ? 'Add Without Printing' : 'Save Order Only') }}
-              </button>
+              <p-button [label]="placing() ? 'Saving…' : (activeOrder() ? 'Add & Print KOT' : 'Save & Print KOT')"
+                icon="pi pi-print" size="small" [fluid]="true" [loading]="placing()"
+                [disabled]="cart().length === 0 || placing()" (onClick)="placeOrder(true)"></p-button>
+              <p-button [label]="placing() ? 'Saving…' : (activeOrder() ? 'Add Without Printing' : 'Save Order Only')"
+                [icon]="activeOrder() ? 'pi pi-plus-circle' : 'pi pi-send'" size="small" [outlined]="true" [fluid]="true"
+                [loading]="placing()" [disabled]="cart().length === 0 || placing()" (onClick)="placeOrder(false)"></p-button>
             </div>
-          </ng-container>
+          }
 
-          <ng-container *ngIf="activeOrder && cart.length === 0">
-            <div class="grand-line"><span>Order Total</span><span>₹{{ activeOrderTotal | number:'1.2-2' }}</span></div>
-            <div style="display:flex;gap:8px">
-              <button mat-stroked-button color="primary" style="flex:1;min-height:44px" (click)="printActiveKot()">
-                <mat-icon>print</mat-icon> Print KOT
-              </button>
-              <button *ngIf="canBill" mat-raised-button color="primary" style="flex:1;min-height:44px" (click)="goToBill()">
-                <mat-icon>receipt</mat-icon> Bill
-              </button>
+          @if (activeOrder() && cart().length === 0) {
+            <div class="grand-line"><span>Order Total</span><span>₹{{ activeOrderTotal() | number:'1.2-2' }}</span></div>
+            <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px">
+              <p-button label="Print KOT" icon="pi pi-print" size="small" [outlined]="true" [fluid]="true"
+                (onClick)="printActiveKot()"></p-button>
+              @if (canBill()) {
+                <p-button label="Bill" icon="pi pi-receipt" size="small" [fluid]="true"
+                  (onClick)="goToBill()"></p-button>
+              }
             </div>
-          </ng-container>
+          }
         </div>
       </div>
     </div>
-  </ng-container>
+  }
 </div>

@@ -1,54 +1,68 @@
-import { Component, OnInit, ChangeDetectionStrategy, ChangeDetectorRef } from '@angular/core';
-import { FormBuilder, FormGroup, Validators } from '@angular/forms';
-import { MatSnackBar } from '@angular/material/snack-bar';
+import { Component, OnInit, ChangeDetectionStrategy, inject, signal } from '@angular/core';
+import { DatePipe } from '@angular/common';
+import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
+import { forkJoin } from 'rxjs';
+import { ButtonModule } from 'primeng/button';
+import { CardModule } from 'primeng/card';
+import { InputTextModule } from 'primeng/inputtext';
+import { TableModule } from 'primeng/table';
+import { TextareaModule } from 'primeng/textarea';
 import { SettingsService, Setting } from './settings.service';
 import { AppSettingsService } from '../../core/services/app-settings.service';
+import { ToastService } from '../../core/services/toast.service';
+import { LoadingSpinnerComponent } from '../../shared/components/loading-spinner/loading-spinner.component';
 
 @Component({
   selector: 'app-settings',
+  standalone: true,
+  imports: [
+    DatePipe,
+    ReactiveFormsModule,
+    ButtonModule,
+    CardModule,
+    InputTextModule,
+    TableModule,
+    TextareaModule,
+    LoadingSpinnerComponent,
+  ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './settings.component.html',
   styleUrls: ['./settings.component.scss'],
 })
 export class SettingsComponent implements OnInit {
-  settings: Setting[] = [];
-  gstSlabs: number[] = [];
-  loading = true;
-  savingInfo = false;
-  savingDiscount = false;
-  cols = ['key', 'value', 'description', 'updatedAt'];
+  private readonly settingsService = inject(SettingsService);
+  private readonly appSettings = inject(AppSettingsService);
+  private readonly fb = inject(FormBuilder);
+  private readonly toast = inject(ToastService);
 
-  infoForm!: FormGroup;
-  billingForm!: FormGroup;
+  readonly settings = signal<Setting[]>([]);
+  readonly gstSlabs = signal<number[]>([]);
+  readonly loading = signal(true);
+  readonly savingInfo = signal(false);
+  readonly savingDiscount = signal(false);
 
-  constructor(
-    private settingsService: SettingsService,
-    private appSettings: AppSettingsService,
-    private fb: FormBuilder,
-    private snack: MatSnackBar,
-    private cdr: ChangeDetectorRef,
-  ) {}
+  readonly infoForm = this.fb.group({
+    restaurantName: ['', Validators.required],
+    currencySymbol: [''],
+    invoiceFooter: [''],
+  });
+
+  readonly billingForm = this.fb.group({
+    maxDiscountPercentage: [20, [Validators.required, Validators.min(0), Validators.max(100)]],
+  });
 
   ngOnInit(): void {
-    this.infoForm = this.fb.group({
-      restaurantName: ['', Validators.required],
-      currencySymbol: [''],
-      invoiceFooter: [''],
-    });
-    this.billingForm = this.fb.group({
-      maxDiscountPercentage: [20, [Validators.required, Validators.min(0), Validators.max(100)]],
-    });
     this.load();
   }
 
   load(): void {
     this.settingsService.getAll().subscribe({
       next: res => {
-        this.settings = res.data || [];
-        this.loading = false;
+        const list = res.data || [];
+        this.settings.set(list);
+        this.loading.set(false);
 
-        const get = (key: string) => this.settings.find(s => s.key === key)?.value;
-
+        const get = (key: string) => list.find(s => s.key === key)?.value;
         this.infoForm.patchValue({
           restaurantName: get('restaurantName') || '',
           currencySymbol: get('currencySymbol') ?? '',
@@ -57,51 +71,50 @@ export class SettingsComponent implements OnInit {
         this.billingForm.patchValue({
           maxDiscountPercentage: get('maxDiscountPercentage') ?? 20,
         });
-        this.gstSlabs = get('gstSlabs') || [0, 0.05, 0.12, 0.18];
-        this.cdr.markForCheck();
+        this.gstSlabs.set(get('gstSlabs') || [0, 0.05, 0.12, 0.18]);
       },
       error: () => {
-        this.loading = false;
-        this.snack.open('Failed to load settings', 'OK', { duration: 3000 });
-        this.cdr.markForCheck();
+        this.loading.set(false);
+        this.toast.error('Failed to load settings');
       },
     });
   }
 
   saveInfo(): void {
-    const { restaurantName, currencySymbol, invoiceFooter } = this.infoForm.value;
-    this.savingInfo = true;
-    this.cdr.markForCheck();
-    Promise.all([
-      this.settingsService.update('restaurantName', restaurantName).toPromise(),
-      this.settingsService.update('currencySymbol', currencySymbol).toPromise(),
-      this.settingsService.update('invoiceFooter', invoiceFooter).toPromise(),
-    ]).then(() => {
-      this.savingInfo = false;
-      this.snack.open('✅ Restaurant info saved', 'OK', { duration: 2500 });
-      this.appSettings.reload();
-      this.load();
-    }).catch(err => {
-      this.savingInfo = false;
-      this.snack.open(err?.error?.message || 'Failed to save', 'OK', { duration: 4000 });
-      this.cdr.markForCheck();
+    if (this.savingInfo()) return;
+    const { restaurantName, currencySymbol, invoiceFooter } = this.infoForm.getRawValue();
+    this.savingInfo.set(true);
+    forkJoin([
+      this.settingsService.update('restaurantName', restaurantName),
+      this.settingsService.update('currencySymbol', currencySymbol),
+      this.settingsService.update('invoiceFooter', invoiceFooter),
+    ]).subscribe({
+      next: () => {
+        this.savingInfo.set(false);
+        this.toast.success('Restaurant info saved');
+        this.appSettings.reload();
+        this.load();
+      },
+      error: err => {
+        this.savingInfo.set(false);
+        this.toast.error(err?.error?.message || 'Failed to save');
+      },
     });
   }
 
   saveDiscount(): void {
-    const { maxDiscountPercentage } = this.billingForm.value;
-    this.savingDiscount = true;
-    this.cdr.markForCheck();
+    if (this.savingDiscount()) return;
+    const { maxDiscountPercentage } = this.billingForm.getRawValue();
+    this.savingDiscount.set(true);
     this.settingsService.update('maxDiscountPercentage', maxDiscountPercentage).subscribe({
       next: () => {
-        this.savingDiscount = false;
-        this.snack.open('✅ Discount limit saved', 'OK', { duration: 2500 });
+        this.savingDiscount.set(false);
+        this.toast.success('Discount limit saved');
         this.load();
       },
       error: err => {
-        this.savingDiscount = false;
-        this.snack.open(err?.error?.message || 'Failed to save', 'OK', { duration: 4000 });
-        this.cdr.markForCheck();
+        this.savingDiscount.set(false);
+        this.toast.error(err?.error?.message || 'Failed to save');
       },
     });
   }

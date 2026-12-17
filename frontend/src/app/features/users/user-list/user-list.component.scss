@@ -1,0 +1,31 @@
+.user-header-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+:host ::ng-deep .user-role-select {
+  width: 160px;
+}
+
+.row-actions-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+@media (max-width: 600px) {
+  .user-header {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .user-header-controls {
+    width: 100%;
+    justify-content: space-between;
+  }
+  :host ::ng-deep .user-role-select {
+    flex: 1 1 auto;
+    width: auto;
+  }
+}

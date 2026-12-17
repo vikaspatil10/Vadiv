@@ -1,130 +1,137 @@
-import { Component, OnInit, OnDestroy, ChangeDetectionStrategy, ChangeDetectorRef } from '@angular/core';
+import { Component, OnInit, ChangeDetectionStrategy, DestroyRef, inject, signal } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
-import { MatDialog } from '@angular/material/dialog';
-import { interval, Subscription, fromEvent } from 'rxjs';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { filter, interval, fromEvent } from 'rxjs';
+import { ButtonModule } from 'primeng/button';
+import { CardModule } from 'primeng/card';
+import { DialogService } from 'primeng/dynamicdialog';
 import { SocketService } from '../../core/services/socket.service';
 import { AuthService } from '../../core/services/auth.service';
 import { KotPrintDialogComponent } from '../../shared/components/kot-print-dialog/kot-print-dialog.component';
+import { LoadingSpinnerComponent } from '../../shared/components/loading-spinner/loading-spinner.component';
 import { environment } from '../../../environments/environment';
 
 @Component({
   selector: 'app-kds',
+  standalone: true,
+  imports: [ButtonModule, CardModule, LoadingSpinnerComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './kds.component.html',
   styleUrls: ['./kds.component.scss'],
 })
-export class KdsComponent implements OnInit, OnDestroy {
-  orders: any[] = [];
-  loading = true;
-  refreshing = false;
-  connected = true;
-  canPrintKot = false;
-  private subs: Subscription[] = [];
-  private ticker!: Subscription;
+export class KdsComponent implements OnInit {
+  private readonly http = inject(HttpClient);
+  private readonly socketService = inject(SocketService);
+  private readonly authService = inject(AuthService);
+  private readonly dialog = inject(DialogService);
+  private readonly destroyRef = inject(DestroyRef);
 
-  constructor(
-    private http: HttpClient,
-    private socketService: SocketService,
-    private authService: AuthService,
-    private dialog: MatDialog,
-    private cdr: ChangeDetectorRef,
-  ) {}
+  readonly orders = signal<any[]>([]);
+  readonly loading = signal(true);
+  readonly refreshing = signal(false);
+  readonly connected = this.socketService.connectedSignal;
+  readonly now = signal(Date.now());
+  canPrintKot = false;
 
   ngOnInit(): void {
     const role = this.authService.getCurrentUser()?.role || '';
     this.canPrintKot = role !== 'chef';
     this.loadOrders();
 
-    this.ticker = interval(1000).subscribe(() => this.cdr.markForCheck());
+    interval(1000).pipe(
+      filter(() => !document.hidden),
+      takeUntilDestroyed(this.destroyRef),
+    ).subscribe(() => this.now.set(Date.now()));
 
-    this.subs.push(
-      this.socketService.onOrderNew().subscribe(({ order }) => {
-        if (order && !(this.orders.some(x => x._id === (order as any)._id))) {
-          this.orders = [...this.orders, order];
-          this.playSound();
-          this.cdr.markForCheck();
-        }
-      }),
-      this.socketService.onOrderUpdated().subscribe(({ orderId, changes }) => {
-        this.mergeOrder(orderId, changes);
-      }),
-      this.socketService.onOrderStatusChanged().subscribe(({ orderId, status }) => {
-        if (['completed', 'cancelled'].includes(status)) {
-          this.orders = this.orders.filter(x => x._id !== orderId);
-          this.cdr.markForCheck();
-        }
-      }),
-      this.socketService.onOrderCancelled().subscribe(({ orderId }) => {
-        this.orders = this.orders.filter(x => x._id !== orderId);
-        this.cdr.markForCheck();
-      }),
-      this.socketService.onBillingCompleted().subscribe(() => {
-        this.loadOrders();
-      }),
-      this.socketService.connected.subscribe(c => {
-        this.connected = c;
-        if (c) this.loadOrders(true);
-        this.cdr.markForCheck();
-      }),
-      this.socketService.fallbackPoll(10000, 45000).subscribe(() => this.loadOrders(true)),
-      fromEvent(window, 'focus').subscribe(() => this.loadOrders(true)),
-    );
+    this.socketService.onOrderNew().pipe(takeUntilDestroyed(this.destroyRef)).subscribe(({ order }) => {
+      if (order && !this.orders().some(x => x._id === (order as any)._id)) {
+        this.orders.update(list => [...list, order]);
+        this.playSound();
+      }
+    });
+
+    this.socketService.onOrderUpdated().pipe(takeUntilDestroyed(this.destroyRef)).subscribe(({ orderId, changes }) => {
+      this.mergeOrder(orderId, changes);
+    });
+
+    this.socketService.onOrderStatusChanged().pipe(takeUntilDestroyed(this.destroyRef)).subscribe(({ orderId, status }) => {
+      if (['completed', 'cancelled'].includes(status)) {
+        this.orders.update(list => list.filter(x => x._id !== orderId));
+      }
+    });
+
+    this.socketService.onOrderCancelled().pipe(takeUntilDestroyed(this.destroyRef)).subscribe(({ orderId }) => {
+      this.orders.update(list => list.filter(x => x._id !== orderId));
+    });
+
+    this.socketService.onBillingCompleted().pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => {
+      this.loadOrders();
+    });
+
+    this.socketService.connected.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(c => {
+      if (c) this.loadOrders(true);
+    });
+
+    this.socketService.fallbackPoll(10000, 45000).pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => this.loadOrders(true));
+    fromEvent(window, 'focus').pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => this.loadOrders(true));
   }
 
   loadOrders(silent = false): void {
     if (!silent) {
-      if (this.orders.length === 0) this.loading = true;
-      else this.refreshing = true;
-      this.cdr.markForCheck();
+      if (this.orders().length === 0) this.loading.set(true);
+      else this.refreshing.set(true);
     }
     this.http.get<any>(
       `${environment.apiUrl}/kds/orders`,
       silent ? { headers: { 'X-Silent-Loader': '1' } } : undefined,
     ).subscribe({
       next: res => {
-        this.orders = res.data || [];
-        this.loading = false;
-        this.refreshing = false;
-        this.cdr.markForCheck();
+        this.orders.set(res.data || []);
+        this.loading.set(false);
+        this.refreshing.set(false);
       },
       error: () => {
-        this.loading = false;
-        this.refreshing = false;
-        this.cdr.markForCheck();
+        this.loading.set(false);
+        this.refreshing.set(false);
       },
     });
   }
 
   printKot(order: any): void {
     this.dialog.open(KotPrintDialogComponent, {
+      header: 'Kitchen Order Ticket (KOT)',
       width: '400px',
-      maxWidth: 'calc(100vw - 32px)',
+      modal: true,
+      dismissableMask: true,
       data: { order },
     });
   }
 
   private mergeOrder(orderId: string, changes: any): void {
-    const index = this.orders.findIndex(order => order._id === orderId);
-    if (index >= 0) {
-      const updated = { ...this.orders[index], ...changes };
-      this.orders = ['completed', 'cancelled'].includes(updated.status)
-        ? this.orders.filter(order => order._id !== orderId)
-        : this.orders.map((order, currentIndex) => currentIndex === index ? updated : order);
-    } else if (changes?._id && !['completed', 'cancelled'].includes(changes.status)) {
-      this.orders = [...this.orders, changes];
-    }
-    this.cdr.markForCheck();
+    this.orders.update(list => {
+      const index = list.findIndex(order => order._id === orderId);
+      if (index >= 0) {
+        const updated = { ...list[index], ...changes };
+        return ['completed', 'cancelled'].includes(updated.status)
+          ? list.filter(order => order._id !== orderId)
+          : list.map((order, currentIndex) => currentIndex === index ? updated : order);
+      }
+      if (changes?._id && !['completed', 'cancelled'].includes(changes.status)) {
+        return [...list, changes];
+      }
+      return list;
+    });
   }
 
   elapsed(order: any): string {
-    const ms = Date.now() - new Date(order.createdAt).getTime();
+    const ms = Math.max(0, this.now() - new Date(order.createdAt).getTime());
     const mins = Math.floor(ms / 60000);
     const secs = Math.floor((ms % 60000) / 1000);
     return `${mins}m ${secs}s`;
   }
 
   isDelayed(order: any, minutes: number): boolean {
-    return (Date.now() - new Date(order.createdAt).getTime()) > minutes * 60000;
+    return (this.now() - new Date(order.createdAt).getTime()) > minutes * 60000;
   }
 
   formatTableLabel(table: any): string {
@@ -132,8 +139,6 @@ export class KdsComponent implements OnInit, OnDestroy {
     if (!raw) return 'Table';
     return /^table\b/i.test(raw) ? raw : `Table ${raw}`;
   }
-
-  trackById(_: number, o: any): string { return o._id; }
 
   private playSound(): void {
     if (localStorage.getItem('kds_sound') === 'off') return;
@@ -145,10 +150,5 @@ export class KdsComponent implements OnInit, OnDestroy {
       osc.start();
       osc.stop(ctx.currentTime + 0.2);
     } catch { /* ignore */ }
-  }
-
-  ngOnDestroy(): void {
-    this.subs.forEach(s => s.unsubscribe());
-    this.ticker?.unsubscribe();
   }
 }

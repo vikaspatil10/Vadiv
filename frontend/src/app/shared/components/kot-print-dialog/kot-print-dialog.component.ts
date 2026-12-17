@@ -1,13 +1,11 @@
-import { ChangeDetectionStrategy, ChangeDetectorRef, Component, Inject } from '@angular/core';
-import { CommonModule } from '@angular/common';
-import { MAT_DIALOG_DATA, MatDialog, MatDialogModule, MatDialogRef } from '@angular/material/dialog';
-import { MatButtonModule } from '@angular/material/button';
-import { MatIconModule } from '@angular/material/icon';
-import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
-import { MatSnackBar, MatSnackBarModule } from '@angular/material/snack-bar';
+import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
+import { DatePipe } from '@angular/common';
+import { ButtonModule } from 'primeng/button';
+import { DialogService, DynamicDialogConfig, DynamicDialogRef } from 'primeng/dynamicdialog';
 import { AppSettingsService } from '../../../core/services/app-settings.service';
 import { AuthService } from '../../../core/services/auth.service';
 import { ThermalPrinterService } from '../../../core/services/thermal-printer.service';
+import { ToastService } from '../../../core/services/toast.service';
 import { PrinterSettingsDialogComponent } from '../printer-settings-dialog/printer-settings-dialog.component';
 
 export interface KotDialogData {
@@ -19,17 +17,38 @@ export interface KotDialogData {
 @Component({
   selector: 'app-kot-print-dialog',
   standalone: true,
-  imports: [CommonModule, MatDialogModule, MatButtonModule, MatIconModule, MatProgressSpinnerModule, MatSnackBarModule],
+  imports: [DatePipe, ButtonModule],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './kot-print-dialog.component.html',
   styleUrls: ['./kot-print-dialog.component.scss'],
 })
 export class KotPrintDialogComponent {
-  restaurantName = 'Restaurant POS';
-  branchLabel = '';
-  printedAt = new Date();
-  printing = false;
-  kotItems: Array<{ name: string; quantity: number; specialInstructions?: string }> = [];
+  private readonly appSettings = inject(AppSettingsService);
+  private readonly authService = inject(AuthService);
+  private readonly printer = inject(ThermalPrinterService);
+  private readonly dialog = inject(DialogService);
+  private readonly toast = inject(ToastService);
+  readonly dialogRef = inject(DynamicDialogRef);
+  readonly config = inject(DynamicDialogConfig);
+  readonly data: KotDialogData = this.config.data;
+
+  readonly restaurantName = this.appSettings.snapshot.restaurantName || 'Vadhiv Akkha Masoor';
+  readonly branchLabel = this.authService.getActiveBranchName();
+  readonly printedAt = new Date();
+  readonly printing = signal(false);
+  readonly kotItems: Array<{ name: string; quantity: number; specialInstructions?: string }> = (() => {
+    if (Array.isArray(this.data.items) && this.data.items.length > 0) {
+      return this.data.items;
+    }
+    const orderItems = Array.isArray(this.data.order?.items) ? this.data.order.items : [];
+    return orderItems
+      .filter((i: any) => i && i.status !== 'cancelled')
+      .map((i: any) => ({
+        name: i.menuItemSnapshot?.name || i.name || 'Item',
+        quantity: i.quantity,
+        specialInstructions: i.specialInstructions,
+      }));
+  })();
 
   get isParcel(): boolean {
     return this.data.order?.orderType === 'parcel' || !this.data.order?.tableId;
@@ -48,60 +67,33 @@ export class KotPrintDialogComponent {
   }
 
   get printerLabel(): string {
-    const cfg = this.printer.snapshot;
+    const cfg = this.printer.config();
     if (cfg.mode === 'bluetooth') return `Bluetooth (${cfg.deviceName || 'BLE'}, ${cfg.paperWidth})`;
     if (cfg.mode === 'rawbt') return `Android RawBT (${cfg.paperWidth})`;
     if (cfg.mode === 'local_agent') return `Local Agent (${cfg.paperWidth})`;
     return `Browser (${cfg.paperWidth})`;
   }
 
-  constructor(
-    private appSettings: AppSettingsService,
-    private authService: AuthService,
-    private printer: ThermalPrinterService,
-    private dialog: MatDialog,
-    private snack: MatSnackBar,
-    private cdr: ChangeDetectorRef,
-    public dialogRef: MatDialogRef<KotPrintDialogComponent>,
-    @Inject(MAT_DIALOG_DATA) public data: KotDialogData,
-  ) {
-    this.restaurantName = this.appSettings.snapshot.restaurantName || 'Restaurant POS';
-    this.branchLabel = this.authService.getActiveBranchName();
-
-    if (Array.isArray(data.items) && data.items.length > 0) {
-      this.kotItems = data.items;
-    } else {
-      const orderItems = Array.isArray(data.order?.items) ? data.order.items : [];
-      this.kotItems = orderItems
-        .filter((i: any) => i && i.status !== 'cancelled')
-        .map((i: any) => ({
-          name: i.menuItemSnapshot?.name || i.name || 'Item',
-          quantity: i.quantity,
-          specialInstructions: i.specialInstructions,
-        }));
-    }
-  }
-
   openPrinterSetup(): void {
-    const ref = this.dialog.open(PrinterSettingsDialogComponent, {
+    this.dialog.open(PrinterSettingsDialogComponent, {
+      header: 'Thermal Printer Setup (This Device)',
       width: '460px',
-      maxWidth: 'calc(100vw - 32px)',
+      modal: true,
+      dismissableMask: true,
     });
-    ref.afterClosed().subscribe(() => this.cdr.markForCheck());
   }
 
   async printKot(): Promise<void> {
-    this.printing = true;
+    this.printing.set(true);
     try {
       await this.printer.printKot(this.data);
       if (this.printer.snapshot.mode !== 'browser') {
-        this.snack.open('KOT sent to printer', 'OK', { duration: 2000 });
+        this.toast.success('KOT sent to printer');
       }
     } catch (err: any) {
-      this.snack.open(err?.message || 'Print failed — check Printer Setup', 'OK', { duration: 4000 });
+      this.toast.error(err?.message || 'Print failed — check Printer Setup');
     } finally {
-      this.printing = false;
-      this.cdr.markForCheck();
+      this.printing.set(false);
     }
   }
 }

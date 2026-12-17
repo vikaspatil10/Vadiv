@@ -1,31 +1,56 @@
-import { Component, OnInit, OnDestroy, ChangeDetectionStrategy, ChangeDetectorRef } from '@angular/core';
-import { Router } from '@angular/router';
-import { MatSnackBar } from '@angular/material/snack-bar';
-import { MatDialog } from '@angular/material/dialog';
-import { Subscription, fromEvent } from 'rxjs';
+import { Component, OnInit, ChangeDetectionStrategy, DestroyRef, computed, inject, signal } from '@angular/core';
+import { DatePipe } from '@angular/common';
+import { FormsModule } from '@angular/forms';
+import { Router, RouterLink } from '@angular/router';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { fromEvent } from 'rxjs';
+import { ButtonModule } from 'primeng/button';
+import { CardModule } from 'primeng/card';
+import { DialogService } from 'primeng/dynamicdialog';
+import { SelectModule } from 'primeng/select';
 import { OrderService } from '../order.service';
 import { SocketService } from '../../../core/services/socket.service';
 import { ConfirmDialogComponent } from '../../../shared/components/confirm-dialog/confirm-dialog.component';
 import { KotPrintDialogComponent } from '../../../shared/components/kot-print-dialog/kot-print-dialog.component';
+import { LoadingSpinnerComponent } from '../../../shared/components/loading-spinner/loading-spinner.component';
+import { StatusBadgeComponent } from '../../../shared/components/status-badge/status-badge.component';
 import { AuthService } from '../../../core/services/auth.service';
+import { ToastService } from '../../../core/services/toast.service';
 
 const ACTIVE_STATUSES = ['pending', 'accepted', 'preparing', 'ready', 'served'];
 
 @Component({
   selector: 'app-order-list',
+  standalone: true,
+  imports: [
+    DatePipe,
+    FormsModule,
+    RouterLink,
+    ButtonModule,
+    CardModule,
+    SelectModule,
+    LoadingSpinnerComponent,
+    StatusBadgeComponent,
+  ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './orderlist.html',
   styleUrls: ['./order-list.component.scss'],
 })
-export class OrderListComponent implements OnInit, OnDestroy {
-  orders: any[] = [];
-  loading = true;
-  cancellingId: string | null = null;
-  statusFilter: '' | 'active' | 'completed' | 'cancelled' = '';
-  orderTypeFilter: '' | 'dine_in' | 'parcel' = '';
-  mobileFiltersOpen = false;
-  role = '';
-  private subs: Subscription[] = [];
+export class OrderListComponent implements OnInit {
+  private readonly orderService = inject(OrderService);
+  private readonly socketService = inject(SocketService);
+  private readonly authService = inject(AuthService);
+  private readonly router = inject(Router);
+  private readonly toast = inject(ToastService);
+  private readonly dialog = inject(DialogService);
+  private readonly destroyRef = inject(DestroyRef);
+
+  readonly orders = signal<any[]>([]);
+  readonly loading = signal(true);
+  readonly cancellingId = signal<string | null>(null);
+  readonly statusFilter = signal<'' | 'active' | 'completed' | 'cancelled'>('');
+  readonly orderTypeFilter = signal<'' | 'dine_in' | 'parcel'>('');
+  readonly role = computed(() => this.authService.currentUser()?.role || '');
 
   private statusPriority(status: string): number {
     if (ACTIVE_STATUSES.includes(status)) return 0;
@@ -33,22 +58,28 @@ export class OrderListComponent implements OnInit, OnDestroy {
     return 2;
   }
 
-  get activeCount(): number {
-    return this.orders.filter(o => ACTIVE_STATUSES.includes(o.status)).length;
-  }
+  readonly activeCount = computed(() => this.orders().filter(o => ACTIVE_STATUSES.includes(o.status)).length);
+  readonly completedCount = computed(() => this.orders().filter(o => o.status === 'completed').length);
+  readonly cancelledCount = computed(() => this.orders().filter(o => o.status === 'cancelled').length);
+  readonly activeFilterCount = computed(() => (this.statusFilter() ? 1 : 0) + (this.orderTypeFilter() ? 1 : 0));
 
-  get completedCount(): number {
-    return this.orders.filter(o => o.status === 'completed').length;
-  }
+  readonly statusFilterOptions = computed(() => [
+    { label: `All Statuses (${this.orders().length})`, value: '', dot: '' },
+    { label: `Pending (${this.activeCount()})`, value: 'active', dot: '#ef6c00' },
+    { label: `Completed (${this.completedCount()})`, value: 'completed', dot: '#00897b' },
+    { label: `Cancelled (${this.cancelledCount()})`, value: 'cancelled', dot: '#9ca3af' },
+  ]);
 
-  get cancelledCount(): number {
-    return this.orders.filter(o => o.status === 'cancelled').length;
-  }
+  readonly orderTypeOptions = [
+    { label: 'All Types', value: '' },
+    { label: 'Dine-In', value: 'dine_in' },
+    { label: 'Parcel', value: 'parcel' },
+  ];
 
-  get filteredOrders(): any[] {
-    const s = this.statusFilter;
-    const t = this.orderTypeFilter;
-    return this.orders
+  readonly filteredOrders = computed(() => {
+    const s = this.statusFilter();
+    const t = this.orderTypeFilter();
+    return this.orders()
       .filter(o => {
         const statusOk = !s || (s === 'active' ? ACTIVE_STATUSES.includes(o.status) : o.status === s);
         const typeOk = !t || (o.orderType || 'dine_in') === t;
@@ -59,100 +90,64 @@ export class OrderListComponent implements OnInit, OnDestroy {
         if (pDiff !== 0) return pDiff;
         return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
       });
-  }
+  });
 
-  get canPrintKot(): boolean {
-    return ['waiter', 'admin', 'super_admin', 'counter_staff'].includes(this.role);
-  }
-
-  get canBill(): boolean {
-    return ['counter_staff', 'admin', 'super_admin'].includes(this.role);
-  }
-
-  constructor(
-    private orderService: OrderService,
-    private socketService: SocketService,
-    private authService: AuthService,
-    private router: Router,
-    private snack: MatSnackBar,
-    private dialog: MatDialog,
-    private cdr: ChangeDetectorRef,
-  ) {}
+  readonly canPrintKot = computed(() => ['waiter', 'admin', 'super_admin', 'counter_staff'].includes(this.role()));
+  readonly canBill = computed(() => ['counter_staff', 'admin', 'super_admin'].includes(this.role()));
 
   ngOnInit(): void {
-    this.role = this.authService.getCurrentUser()?.role || '';
     this.load();
 
-    this.subs.push(
-      this.socketService.connected.subscribe(connected => {
-        if (connected) this.load();
-      }),
-      this.socketService.onOrderNew().subscribe(({ order }) => {
-        this.upsertOrder(order);
-        this.cdr.markForCheck();
-      }),
-      this.socketService.onOrderUpdated().subscribe(({ orderId, changes }) => {
-        this.mergeOrder(orderId, changes);
-      }),
-      this.socketService.onOrderStatusChanged().subscribe(({ orderId, status, updatedAt }) => {
-        this.mergeOrder(orderId, { status, updatedAt });
-      }),
-      this.socketService.onOrderCancelled().subscribe(({ orderId }) => {
-        this.mergeOrder(orderId, { status: 'cancelled' });
-      }),
-      this.socketService.onBillingCompleted().subscribe(({ orderId }) => {
-        if (orderId) this.mergeOrder(orderId, { status: 'completed' });
-        else this.load();
-      }),
-      this.socketService.onOrderSplit().subscribe(() => {
-        this.load();
-      }),
-      this.socketService.fallbackPoll(10000, 45000).subscribe(() => this.load(true)),
-      fromEvent(window, 'focus').subscribe(() => this.load(true)),
-    );
+    this.socketService.connected.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(connected => {
+      if (connected) this.load();
+    });
+    this.socketService.onOrderNew().pipe(takeUntilDestroyed(this.destroyRef)).subscribe(({ order }) => {
+      this.upsertOrder(order);
+    });
+    this.socketService.onOrderUpdated().pipe(takeUntilDestroyed(this.destroyRef)).subscribe(({ orderId, changes }) => {
+      this.mergeOrder(orderId, changes);
+    });
+    this.socketService.onOrderStatusChanged().pipe(takeUntilDestroyed(this.destroyRef)).subscribe(({ orderId, status, updatedAt }) => {
+      this.mergeOrder(orderId, { status, updatedAt });
+    });
+    this.socketService.onOrderCancelled().pipe(takeUntilDestroyed(this.destroyRef)).subscribe(({ orderId }) => {
+      this.mergeOrder(orderId, { status: 'cancelled' });
+    });
+    this.socketService.onBillingCompleted().pipe(takeUntilDestroyed(this.destroyRef)).subscribe(({ orderId }) => {
+      if (orderId) this.mergeOrder(orderId, { status: 'completed' });
+      else this.load();
+    });
+    this.socketService.onOrderSplit().pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => {
+      this.load();
+    });
+    this.socketService.fallbackPoll(10000, 45000).pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => this.load(true));
+    fromEvent(window, 'focus').pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => this.load(true));
   }
 
   load(silent = false): void {
-    if (!silent && this.orders.length === 0) {
-      this.loading = true;
-      this.cdr.markForCheck();
+    if (!silent && this.orders().length === 0) {
+      this.loading.set(true);
     }
     this.orderService.getOrders({ pageSize: '100' }, silent).subscribe({
       next: res => {
-        this.orders = (res.data as any) || [];
-        this.loading = false;
-        this.cdr.markForCheck();
+        this.orders.set((res.data as any) || []);
+        this.loading.set(false);
       },
-      error: () => {
-        this.loading = false;
-        this.cdr.markForCheck();
-      },
+      error: () => this.loading.set(false),
     });
   }
 
-  get activeFilterCount(): number {
-    return (this.statusFilter ? 1 : 0) + (this.orderTypeFilter ? 1 : 0);
-  }
-
   setStatusFilter(status: '' | 'active' | 'completed' | 'cancelled'): void {
-    this.statusFilter = status;
-    this.cdr.markForCheck();
+    this.statusFilter.set(status || '');
   }
 
   setOrderTypeFilter(type: '' | 'dine_in' | 'parcel'): void {
-    this.orderTypeFilter = type;
-    this.cdr.markForCheck();
-  }
-
-  toggleMobileFilters(): void {
-    this.mobileFiltersOpen = !this.mobileFiltersOpen;
-    this.cdr.markForCheck();
+    this.orderTypeFilter.set(type || '');
   }
 
   clearFilters(): void {
-    this.statusFilter = '';
-    this.orderTypeFilter = '';
-    this.cdr.markForCheck();
+    this.statusFilter.set('');
+    this.orderTypeFilter.set('');
   }
 
   formatTableLabel(table: any): string {
@@ -173,42 +168,43 @@ export class OrderListComponent implements OnInit, OnDestroy {
   printKot(order: any, event?: Event): void {
     event?.stopPropagation();
     this.dialog.open(KotPrintDialogComponent, {
+      header: 'Kitchen Order Ticket (KOT)',
       width: '400px',
-      maxWidth: 'calc(100vw - 32px)',
+      modal: true,
+      dismissableMask: true,
       data: { order },
     });
   }
 
   canCancel(order: any): boolean {
-    if (!['waiter', 'admin', 'super_admin', 'counter_staff'].includes(this.role)) return false;
+    if (!['waiter', 'admin', 'super_admin', 'counter_staff'].includes(this.role())) return false;
     return ACTIVE_STATUSES.includes(order.status);
   }
 
   cancelOrder(order: any, event?: Event): void {
     event?.stopPropagation();
     const ref = this.dialog.open(ConfirmDialogComponent, {
-      data: { title: 'Cancel Order', message: `Cancel order ${order.orderNumber}?`, confirmLabel: 'Cancel Order' },
+      header: 'Cancel Order',
+      width: '380px',
+      modal: true,
+      data: { message: `Cancel order ${order.orderNumber}?`, confirmLabel: 'Cancel Order' },
     });
-    ref.afterClosed().subscribe(ok => {
-      if (ok) {
-        this.cancellingId = order._id;
-        this.cdr.markForCheck();
-        this.orderService.cancelOrder(order._id, 'Cancelled by staff').subscribe({
-          next: res => {
-            this.cancellingId = null;
-            const updated = (res as any).data;
-            if (updated) this.upsertOrder(updated);
-            else this.mergeOrder(order._id, { status: 'cancelled' });
-            this.snack.open('Order cancelled', 'OK', { duration: 2000 });
-            this.cdr.markForCheck();
-          },
-          error: err => {
-            this.cancellingId = null;
-            this.snack.open(err.error?.message || 'Failed', 'OK', { duration: 4000 });
-            this.cdr.markForCheck();
-          },
-        });
-      }
+    ref?.onClose.subscribe(ok => {
+      if (!ok) return;
+      this.cancellingId.set(order._id);
+      this.orderService.cancelOrder(order._id, 'Cancelled by staff').subscribe({
+        next: res => {
+          this.cancellingId.set(null);
+          const updated = (res as any).data;
+          if (updated) this.upsertOrder(updated);
+          else this.mergeOrder(order._id, { status: 'cancelled' });
+          this.toast.success('Order cancelled');
+        },
+        error: err => {
+          this.cancellingId.set(null);
+          this.toast.error(err.error?.message || 'Failed');
+        },
+      });
     });
   }
 
@@ -233,19 +229,17 @@ export class OrderListComponent implements OnInit, OnDestroy {
   }
 
   private upsertOrder(order: any): void {
-    const index = this.orders.findIndex(existing => existing._id === order._id);
-    if (index < 0) this.orders = [order, ...this.orders];
-    else this.orders = this.orders.map((existing, i) => i === index ? { ...existing, ...order } : existing);
+    this.orders.update(list => {
+      const index = list.findIndex(existing => existing._id === order._id);
+      return index < 0
+        ? [order, ...list]
+        : list.map((existing, i) => i === index ? { ...existing, ...order } : existing);
+    });
   }
 
   private mergeOrder(orderId: string, changes: any): void {
-    const current = this.orders.find(order => order._id === orderId);
+    const current = this.orders().find(order => order._id === orderId);
     if (current) this.upsertOrder({ ...current, ...changes, _id: orderId });
     else if (changes && typeof changes === 'object' && changes._id) this.upsertOrder(changes);
-    this.cdr.markForCheck();
   }
-
-  trackById(_: number, o: any): string { return o._id; }
-
-  ngOnDestroy(): void { this.subs.forEach(s => s.unsubscribe()); }
 }

@@ -5,7 +5,7 @@
 }
 
 .bill-card {
-  padding: 16px;
+  --p-card-body-padding: 16px;
 }
 
 .bill-table {
@@ -31,7 +31,7 @@
 .pay-row {
   display: flex;
   gap: 12px;
-  align-items: center;
+  align-items: flex-end;
   flex-wrap: wrap;
 }
 
@@ -40,7 +40,7 @@
 }
 
 .pay-btn {
-  min-height: 44px;
+  white-space: nowrap;
 }
 
 .bill-actions {

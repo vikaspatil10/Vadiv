@@ -1,60 +1,54 @@
-import { ChangeDetectionStrategy, ChangeDetectorRef, Component, OnInit } from '@angular/core';
-import { CommonModule } from '@angular/common';
+import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { MatDialogModule, MatDialogRef } from '@angular/material/dialog';
-import { MatButtonModule } from '@angular/material/button';
-import { MatFormFieldModule } from '@angular/material/form-field';
-import { MatInputModule } from '@angular/material/input';
-import { MatSelectModule } from '@angular/material/select';
-import { MatIconModule } from '@angular/material/icon';
-import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
-import { MatSnackBar, MatSnackBarModule } from '@angular/material/snack-bar';
+import { ButtonModule } from 'primeng/button';
+import { DynamicDialogRef } from 'primeng/dynamicdialog';
+import { InputTextModule } from 'primeng/inputtext';
+import { SelectModule } from 'primeng/select';
 import { PaperWidth, PrinterMode, ThermalPrinterService } from '../../../core/services/thermal-printer.service';
+import { ToastService } from '../../../core/services/toast.service';
 
 @Component({
   selector: 'app-printer-settings-dialog',
   standalone: true,
-  imports: [
-    CommonModule,
-    FormsModule,
-    MatDialogModule,
-    MatButtonModule,
-    MatFormFieldModule,
-    MatInputModule,
-    MatSelectModule,
-    MatIconModule,
-    MatProgressSpinnerModule,
-    MatSnackBarModule,
-  ],
+  imports: [FormsModule, ButtonModule, InputTextModule, SelectModule],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './printer-settings-dialog.component.html',
   styleUrls: ['./printer-settings-dialog.component.scss'],
 })
 export class PrinterSettingsDialogComponent implements OnInit {
+  readonly printer = inject(ThermalPrinterService);
+  private readonly toast = inject(ToastService);
+  readonly dialogRef = inject(DynamicDialogRef);
+
+  readonly modeOptions: Array<{ label: string; value: PrinterMode }> = [
+    { label: 'Bluetooth Direct (BLE ESC/POS — Android Chrome / PC)', value: 'bluetooth' },
+    { label: 'Android RawBT App (All Classic Bluetooth & USB Printers)', value: 'rawbt' },
+    { label: 'Local LAN / Counter Print Agent (HTTP)', value: 'local_agent' },
+    { label: 'Browser / System Print Dialog (58mm / 80mm)', value: 'browser' },
+  ];
+
+  readonly paperOptions: Array<{ label: string; value: PaperWidth }> = [
+    { label: '58mm (2-inch Portable Bluetooth Printer)', value: '58mm' },
+    { label: '80mm (3-inch Counter Thermal Printer)', value: '80mm' },
+  ];
+
   mode: PrinterMode = 'browser';
   paperWidth: PaperWidth = '80mm';
-  deviceName = '';
+  deviceName = signal('');
   agentUrl = 'http://127.0.0.1:9100/print';
-  busy = false;
-  errorMsg = '';
-
-  constructor(
-    public printer: ThermalPrinterService,
-    private snack: MatSnackBar,
-    private cdr: ChangeDetectorRef,
-    public dialogRef: MatDialogRef<PrinterSettingsDialogComponent>,
-  ) {}
+  readonly busy = signal(false);
+  readonly errorMsg = signal('');
 
   ngOnInit(): void {
     const cfg = this.printer.snapshot;
     this.mode = cfg.mode;
     this.paperWidth = cfg.paperWidth;
-    this.deviceName = cfg.deviceName || '';
+    this.deviceName.set(cfg.deviceName || '');
     this.agentUrl = cfg.agentUrl || 'http://127.0.0.1:9100/print';
   }
 
   onChange(): void {
-    this.errorMsg = '';
+    this.errorMsg.set('');
     this.printer.saveConfig({
       mode: this.mode,
       paperWidth: this.paperWidth,
@@ -63,31 +57,29 @@ export class PrinterSettingsDialogComponent implements OnInit {
   }
 
   async pairBluetooth(): Promise<void> {
-    this.busy = true;
-    this.errorMsg = '';
+    this.busy.set(true);
+    this.errorMsg.set('');
     try {
       const name = await this.printer.connectBluetooth();
-      this.deviceName = name;
-      this.snack.open(`Connected to ${name}`, 'OK', { duration: 2500 });
+      this.deviceName.set(name);
+      this.toast.success(`Connected to ${name}`);
     } catch (err: any) {
-      this.errorMsg = err?.message || 'Bluetooth pairing failed';
+      this.errorMsg.set(err?.message || 'Bluetooth pairing failed');
     } finally {
-      this.busy = false;
-      this.cdr.markForCheck();
+      this.busy.set(false);
     }
   }
 
   async testPrint(): Promise<void> {
-    this.busy = true;
-    this.errorMsg = '';
+    this.busy.set(true);
+    this.errorMsg.set('');
     try {
       await this.printer.testPrint();
-      this.snack.open('Test print sent', 'OK', { duration: 2000 });
+      this.toast.success('Test print sent');
     } catch (err: any) {
-      this.errorMsg = err?.message || 'Test print failed';
+      this.errorMsg.set(err?.message || 'Test print failed');
     } finally {
-      this.busy = false;
-      this.cdr.markForCheck();
+      this.busy.set(false);
     }
   }
 }

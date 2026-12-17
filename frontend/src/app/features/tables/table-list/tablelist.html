@@ -1,31 +1,44 @@
-    <div class="page-container">
-      <div class="page-header">
-        <h2 style="margin:0">Tables</h2>
-        <button mat-raised-button color="primary" (click)="openForm()">
-          <mat-icon>add</mat-icon> Add Table
-        </button>
-      </div>
-      <app-loading-spinner *ngIf="loading && tables.length === 0"></app-loading-spinner>
-      <div *ngIf="!loading || tables.length > 0" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(min(170px,calc(50% - 6px)),1fr));gap:12px">
-        <mat-card *ngFor="let table of tables"
-          [style.border-top]="'4px solid ' + (table.status === 'occupied' ? '#e65100' : table.status === 'billing' ? '#1565c0' : '#2e7d32')"
-          style="padding: 14px; background-color: #fff;">
-          <mat-card-title style="font-size:18px;font-weight:700">{{ formatTableLabel(table.tableNumber) }}</mat-card-title>
-          <mat-card-subtitle style="margin-top:2px">{{ table.section || 'Main' }} · {{ table.capacity }} seats</mat-card-subtitle>
-          <div style="margin-top:10px">
+<div class="page-container">
+  <div class="page-header">
+    <h2 style="margin:0">Tables</h2>
+    <p-button label="Add Table" icon="pi pi-plus" size="small" (onClick)="openForm()" />
+  </div>
+  @if (loading() && tables().length === 0) {
+    <app-loading-spinner></app-loading-spinner>
+  }
+  @if (!loading() || tables().length > 0) {
+    <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(min(180px,calc(50% - 6px)),1fr));gap:12px">
+      @for (table of tables(); track table._id) {
+        <p-card
+          [style]="{ 'border-top': '4px solid ' + (table.status === 'occupied' ? '#e65100' : table.status === 'billing' ? '#1565c0' : '#2e7d32'), 'background-color': '#fff' }">
+          <div style="font-size:16px;font-weight:700">{{ formatTableLabel(table.tableNumber) }}</div>
+          <div style="margin-top:2px;font-size:12.5px;color:#666">{{ table.section || 'Main' }} · {{ table.capacity }} seats</div>
+          <div style="margin-top:8px">
             <app-status-badge [status]="table.status"></app-status-badge>
           </div>
-          <mat-card-actions class="cardactionstablelist" style="padding:10px 0 0;margin-top:10px;display:flex;gap:6px;justify-content:space-between;align-items:center">
-            <button mat-stroked-button color="primary" aria-label="Edit table" [disabled]="deletingId === table._id" (click)="openForm(table)">
-              <mat-icon>edit</mat-icon> Edit
-            </button>
-            <button mat-icon-button color="warn" aria-label="Delete table"
-              [matTooltip]="isBusyTable(table) ? 'Cannot delete occupied table' : 'Delete table'"
-              [disabled]="deletingId === table._id || isBusyTable(table)" (click)="deleteTable(table)">
-              <mat-spinner *ngIf="deletingId === table._id" diameter="18"></mat-spinner>
-              <mat-icon *ngIf="deletingId !== table._id">delete</mat-icon>
-            </button>
-          </mat-card-actions>
-        </mat-card>
-      </div>
+          <div class="cardactionstablelist" style="padding-top:10px;margin-top:10px;border-top:1px solid #f1f5f9;display:flex;gap:6px;justify-content:space-between;align-items:center">
+            <p-button
+              label="Edit"
+              icon="pi pi-pencil"
+              [outlined]="true"
+              size="small"
+              ariaLabel="Edit table"
+              [disabled]="deletingId() === table._id"
+              (onClick)="openForm(table)" />
+            <p-button
+              icon="pi pi-trash"
+              [text]="true"
+              [rounded]="true"
+              size="small"
+              severity="danger"
+              ariaLabel="Delete table"
+              [pTooltip]="isBusyTable(table) ? 'Cannot delete occupied table' : 'Delete table'"
+              [loading]="deletingId() === table._id"
+              [disabled]="deletingId() === table._id || isBusyTable(table)"
+              (onClick)="deleteTable(table)" />
+          </div>
+        </p-card>
+      }
     </div>
+  }
+</div>

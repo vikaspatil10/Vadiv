@@ -1,101 +1,111 @@
     <div class="page-container">
 
-      <app-loading-spinner *ngIf="loading && !summary"></app-loading-spinner>
+      @if (loading() && !summary()) {
+        <app-loading-spinner></app-loading-spinner>
+      }
 
-      <ng-container *ngIf="!loading || summary">
+      @if (!loading() || summary()) {
       <!-- KPI Cards -->
       <div class="kpi-grid">
-        <mat-card class="kpi-card" style="border-top:4px solid #1565c0">
-          <div class="kpi-value" style="color:#1565c0">₹{{ summary?.totalSales | number:'1.0-0' }}</div>
+        <p-card styleClass="kpi-card" [style]="{ 'border-top': '4px solid #1565c0' }">
+          <div class="kpi-value" style="color:#1565c0">₹{{ summary()?.totalSales | number:'1.0-0' }}</div>
           <div style="color:#666;margin-top:4px;font-size:13px">Today's Sales</div>
-        </mat-card>
-        <mat-card class="kpi-card" style="border-top:4px solid #2e7d32">
-          <div class="kpi-value" style="color:#2e7d32">{{ summary?.totalOrders }}</div>
+        </p-card>
+        <p-card styleClass="kpi-card" [style]="{ 'border-top': '4px solid #2e7d32' }">
+          <div class="kpi-value" style="color:#2e7d32">{{ summary()?.totalOrders }}</div>
           <div style="color:#666;margin-top:4px;font-size:13px">Today's Orders</div>
-        </mat-card>
-        <mat-card class="kpi-card" style="border-top:4px solid #e65100">
-          <div class="kpi-value" style="color:#e65100">{{ summary?.pendingCount }}</div>
+        </p-card>
+        <p-card styleClass="kpi-card" [style]="{ 'border-top': '4px solid #e65100' }">
+          <div class="kpi-value" style="color:#e65100">{{ summary()?.pendingCount }}</div>
           <div style="color:#666;margin-top:4px;font-size:13px">Active KOT</div>
-        </mat-card>
-        <mat-card *ngIf="!isCounterStaff" class="kpi-card" style="border-top:4px solid #4a148c">
-          <div class="kpi-value" style="color:#4a148c">₹{{ summary?.weeklyRevenue | number:'1.0-0' }}</div>
-          <div style="color:#666;margin-top:4px;font-size:13px">Weekly Revenue</div>
-        </mat-card>
+        </p-card>
+        @if (!isCounterStaff()) {
+          <p-card styleClass="kpi-card" [style]="{ 'border-top': '4px solid #4a148c' }">
+            <div class="kpi-value" style="color:#4a148c">₹{{ summary()?.weeklyRevenue | number:'1.0-0' }}</div>
+            <div style="color:#666;margin-top:4px;font-size:13px">Weekly Revenue</div>
+          </p-card>
+        }
       </div>
 
       <div class="dash-panels">
 
         <!-- Live Orders Feed -->
-        <mat-card style="padding:12px">
-          <mat-card-title style="font-size:16px;margin-bottom:12px">
-            <mat-icon style="vertical-align:middle;margin-right:4px">receipt_long</mat-icon>
+        <p-card>
+          <div style="font-size:15px;font-weight:700;margin-bottom:10px;display:flex;align-items:center;gap:6px">
+            <i class="pi pi-receipt" style="color:#6a4101"></i>
             Live Orders
-            <span style="font-size:12px;color:#666;margin-left:8px">({{ liveOrders.length }} active)</span>
-          </mat-card-title>
+            <span style="font-size:12px;color:#666;font-weight:400">({{ liveOrders().length }} active)</span>
+          </div>
           <div style="max-height:320px;overflow-y:auto">
-            <div *ngFor="let order of liveOrders"
-              (click)="openOrder(order)"
-              style="display:flex;justify-content:space-between;align-items:center;padding:10px 6px;border-bottom:1px solid #f0f0f0;cursor:pointer;gap:8px">
-              <div style="min-width:0">
-                <div style="font-weight:600;font-size:13px">{{ order.orderNumber }}</div>
-                <div style="font-size:12px;color:#666">
-                  {{ (order.orderType === 'parcel' || !order.tableId) ? 'PARCEL' : formatTableLabel(order.tableId) }}
-                  · {{ order.createdAt | date:'HH:mm' }}
+            @for (order of liveOrders(); track order._id) {
+              <div (click)="openOrder(order)"
+                style="display:flex;justify-content:space-between;align-items:center;padding:10px 6px;border-bottom:1px solid #f0f0f0;cursor:pointer;gap:8px">
+                <div style="min-width:0">
+                  <div style="font-weight:600;font-size:13px">{{ order.orderNumber }}</div>
+                  <div style="font-size:12px;color:#666">
+                    {{ (order.orderType === 'parcel' || !order.tableId) ? 'PARCEL' : formatTableLabel(order.tableId) }}
+                    · {{ order.createdAt | date:'HH:mm' }}
+                  </div>
+                </div>
+                <div style="display:flex;align-items:center;gap:8px;flex-shrink:0">
+                  <app-status-badge [status]="order.status"></app-status-badge>
+                  <span style="color:#6a4101;font-size:12px;font-weight:600">Open ›</span>
                 </div>
               </div>
-              <div style="display:flex;align-items:center;gap:8px;flex-shrink:0">
-                <app-status-badge [status]="order.status"></app-status-badge>
-                <span style="color:#6a4101;font-size:12px;font-weight:600">Open ›</span>
+            } @empty {
+              <div style="text-align:center;padding:24px;color:#999;font-size:13px">
+                No active orders
               </div>
-            </div>
-            <div *ngIf="liveOrders.length === 0" style="text-align:center;padding:24px;color:#999;font-size:13px">
-              No active orders
-            </div>
+            }
           </div>
-        </mat-card>
+        </p-card>
 
         <!-- Top Items (Admin & Super Admin only) -->
-        <mat-card *ngIf="!isCounterStaff" style="padding:12px">
-          <mat-card-title style="font-size:16px;margin-bottom:12px">
-            <mat-icon style="vertical-align:middle;margin-right:4px">star</mat-icon>
-            Top Items Today
-          </mat-card-title>
-          <div *ngFor="let item of summary?.topItems; let i = index"
-            style="display:flex;align-items:center;padding:8px 0;border-bottom:1px solid #f0f0f0">
-            <span style="width:24px;height:24px;background:#1a237e;color:#fff;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:11px;margin-right:12px">{{ i+1 }}</span>
-            <span style="flex:1;font-size:13px">{{ item.name }}</span>
-            <span style="font-weight:600;color:#1565c0">{{ item.totalQty }} sold</span>
-          </div>
-          <div *ngIf="!summary?.topItems?.length" style="text-align:center;padding:24px;color:#999;font-size:13px">
-            No data yet
-          </div>
-        </mat-card>
+        @if (!isCounterStaff()) {
+          <p-card>
+            <div style="font-size:15px;font-weight:700;margin-bottom:10px;display:flex;align-items:center;gap:6px">
+              <i class="pi pi-star" style="color:#d97706"></i>
+              Top Items Today
+            </div>
+            @for (item of summary()?.topItems || []; track item.name; let i = $index) {
+              <div style="display:flex;align-items:center;padding:8px 0;border-bottom:1px solid #f0f0f0">
+                <span style="width:24px;height:24px;background:#6a4101;color:#fff;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:11px;margin-right:12px">{{ i+1 }}</span>
+                <span style="flex:1;font-size:13px">{{ item.name }}</span>
+                <span style="font-weight:600;color:#1565c0">{{ item.totalQty }} sold</span>
+              </div>
+            } @empty {
+              <div style="text-align:center;padding:24px;color:#999;font-size:13px">
+                No data yet
+              </div>
+            }
+          </p-card>
+        }
       </div>
 
       <!-- Waiter Performance (Admin & Super Admin only) -->
-      <mat-card *ngIf="!isCounterStaff && waiterPerf?.length" style="padding:16px">
-        <mat-card-title style="font-size:16px;margin-bottom:12px">
-          <mat-icon style="vertical-align:middle;margin-right:4px">people</mat-icon>
-          Waiter Performance Today
-        </mat-card-title>
-        <div class="table-scroll">
-        <mat-table [dataSource]="waiterPerf" style="min-width:360px">
-          <ng-container matColumnDef="name">
-            <mat-header-cell *matHeaderCellDef>Waiter</mat-header-cell>
-            <mat-cell *matCellDef="let r">{{ r.waiterName }}</mat-cell>
-          </ng-container>
-          <ng-container matColumnDef="orders">
-            <mat-header-cell *matHeaderCellDef>Orders Served</mat-header-cell>
-            <mat-cell *matCellDef="let r">{{ r.ordersServed }}</mat-cell>
-          </ng-container>
-          <ng-container matColumnDef="avg">
-            <mat-header-cell *matHeaderCellDef>Avg Order Value</mat-header-cell>
-            <mat-cell *matCellDef="let r">₹{{ r.avgOrderValue | number:'1.0-0' }}</mat-cell>
-          </ng-container>
-          <mat-header-row *matHeaderRowDef="['name','orders','avg']"></mat-header-row>
-          <mat-row *matRowDef="let row; columns: ['name','orders','avg']"></mat-row>
-        </mat-table>
-        </div>
-      </mat-card>
-      </ng-container>
+      @if (!isCounterStaff() && waiterPerf().length) {
+        <p-card>
+          <div style="font-size:15px;font-weight:700;margin-bottom:10px;display:flex;align-items:center;gap:6px">
+            <i class="pi pi-users" style="color:#6a4101"></i>
+            Waiter Performance Today
+          </div>
+          <p-table [value]="waiterPerf()" size="small" [tableStyle]="{ 'min-width': '340px' }">
+            <ng-template #header>
+              <tr>
+                <th>Waiter</th>
+                <th>Orders Served</th>
+                <th>Avg Order Value</th>
+              </tr>
+            </ng-template>
+            <ng-template #body let-r>
+              <tr>
+                <td>{{ r.waiterName }}</td>
+                <td>{{ r.ordersServed }}</td>
+                <td>₹{{ r.avgOrderValue | number:'1.0-0' }}</td>
+              </tr>
+            </ng-template>
+          </p-table>
+        </p-card>
+      }
+      }
     </div>

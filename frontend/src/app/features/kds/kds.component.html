@@ -1,62 +1,68 @@
 <div class="page-container">
   <div class="page-header">
     <div>
-      <h2 style="margin:0">Kitchen KOT Board ({{ orders.length }})</h2>
+      <h2 style="margin:0">Kitchen KOT Board ({{ orders().length }})</h2>
       <div class="kds-subtitle">
         Read-only kitchen view — orders appear here immediately for preparation and manual KOT printing.
       </div>
     </div>
-    <button mat-stroked-button [disabled]="refreshing || loading" (click)="loadOrders()">
-      <mat-spinner *ngIf="refreshing" diameter="16" class="btn-spinner"></mat-spinner>
-      <mat-icon *ngIf="!refreshing">refresh</mat-icon>
-      {{ refreshing ? 'Refreshing…' : 'Refresh' }}
-    </button>
+    <p-button [label]="refreshing() ? 'Refreshing…' : 'Refresh'" icon="pi pi-refresh" size="small" [outlined]="true"
+      [loading]="refreshing()" [disabled]="refreshing() || loading()" (onClick)="loadOrders()"></p-button>
   </div>
 
-  <div *ngIf="!connected" class="kds-disconnected">
-    ⚠ Disconnected — reconnecting…
-  </div>
+  @if (!connected()) {
+    <div class="kds-disconnected">
+      ⚠ Disconnected — reconnecting…
+    </div>
+  }
 
-  <app-loading-spinner *ngIf="loading"></app-loading-spinner>
-
-  <div *ngIf="!loading && orders.length === 0" class="kds-empty">
-    <mat-icon class="kds-empty-icon">kitchen</mat-icon>
-    <p>No active KOT orders</p>
-  </div>
+  @if (loading()) {
+    <app-loading-spinner></app-loading-spinner>
+  } @else if (orders().length === 0) {
+    <div class="kds-empty">
+      <i class="pi pi-bell kds-empty-icon"></i>
+      <p>No active KOT orders</p>
+    </div>
+  }
 
   <div class="kds-grid">
-    <mat-card *ngFor="let order of orders; trackBy: trackById"
-      [style.border-left]="isDelayed(order, 15) ? '4px solid #f44336' : (isDelayed(order, 5) ? '4px solid #ff9800' : '4px solid #4caf50')"
-      class="kds-card">
-      <div class="kds-card-header">
-        <span class="kds-order-num">{{ order.orderNumber }}</span>
-        <span *ngIf="order.orderType === 'parcel' || !order.tableId" class="kds-parcel-tag">
-          PARCEL (TAKEAWAY)
-        </span>
-        <span *ngIf="order.orderType !== 'parcel' && order.tableId" class="kds-table-tag">
-          {{ formatTableLabel(order.tableId) }}
-        </span>
-      </div>
-      <div class="kds-meta">
-        Waiter: {{ order.waiterId?.name || 'Staff' }} · {{ elapsed(order) }}
-      </div>
+    @for (order of orders(); track order._id) {
+      <p-card
+        [style]="{ 'border-left': isDelayed(order, 15) ? '4px solid #f44336' : (isDelayed(order, 5) ? '4px solid #ff9800' : '4px solid #4caf50') }"
+        styleClass="kds-card">
+        <div class="kds-card-header">
+          <span class="kds-order-num">{{ order.orderNumber }}</span>
+          @if (order.orderType === 'parcel' || !order.tableId) {
+            <span class="kds-parcel-tag">PARCEL (TAKEAWAY)</span>
+          } @else {
+            <span class="kds-table-tag">{{ formatTableLabel(order.tableId) }}</span>
+          }
+        </div>
+        <div class="kds-meta">
+          Waiter: {{ order.waiterId?.name || 'Staff' }} · {{ elapsed(order) }}
+        </div>
 
-      <div class="kds-items-box">
-        <ng-container *ngFor="let item of order.items">
-          <div *ngIf="item.status !== 'cancelled'" class="kds-item-row">
-            <strong>{{ item.quantity }}×</strong> {{ item.menuItemSnapshot?.name }}
-            <div *ngIf="item.specialInstructions" class="kds-item-note">
-              * {{ item.specialInstructions }}
-            </div>
+        <div class="kds-items-box">
+          @for (item of order.items; track item._id || $index) {
+            @if (item.status !== 'cancelled') {
+              <div class="kds-item-row">
+                <strong>{{ item.quantity }}×</strong> {{ item.menuItemSnapshot?.name }}
+                @if (item.specialInstructions) {
+                  <div class="kds-item-note">
+                    * {{ item.specialInstructions }}
+                  </div>
+                }
+              </div>
+            }
+          }
+        </div>
+
+        @if (canPrintKot) {
+          <div class="kds-actions">
+            <p-button label="Print KOT" icon="pi pi-print" size="small" [outlined]="true" (onClick)="printKot(order)"></p-button>
           </div>
-        </ng-container>
-      </div>
-
-      <mat-card-actions *ngIf="canPrintKot" class="kds-actions">
-        <button mat-stroked-button color="primary" (click)="printKot(order)">
-          <mat-icon>print</mat-icon> Print KOT
-        </button>
-      </mat-card-actions>
-    </mat-card>
+        }
+      </p-card>
+    }
   </div>
 </div>

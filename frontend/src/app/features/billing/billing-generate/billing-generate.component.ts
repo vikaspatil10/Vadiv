@@ -1,69 +1,93 @@
-import { Component, OnInit, OnDestroy, ChangeDetectionStrategy, ChangeDetectorRef } from '@angular/core';
+import { Component, OnInit, ChangeDetectionStrategy, computed, inject, signal } from '@angular/core';
+import { DatePipe, DecimalPipe, TitleCasePipe } from '@angular/common';
 import { ActivatedRoute, Router } from '@angular/router';
-import { FormBuilder, FormGroup, Validators } from '@angular/forms';
-import { MatDialog } from '@angular/material/dialog';
-import { MatSnackBar } from '@angular/material/snack-bar';
+import { FormBuilder, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
+import { ButtonModule } from 'primeng/button';
+import { CardModule } from 'primeng/card';
+import { DialogService } from 'primeng/dynamicdialog';
+import { InputTextModule } from 'primeng/inputtext';
+import { SelectModule } from 'primeng/select';
+import { TableModule } from 'primeng/table';
 import { BillingService } from '../billing.service';
 import { AppSettingsService } from '../../../core/services/app-settings.service';
 import { ThermalPrinterService } from '../../../core/services/thermal-printer.service';
+import { ToastService } from '../../../core/services/toast.service';
 import { PrinterSettingsDialogComponent } from '../../../shared/components/printer-settings-dialog/printer-settings-dialog.component';
-import { Subscription } from 'rxjs';
+import { LoadingSpinnerComponent } from '../../../shared/components/loading-spinner/loading-spinner.component';
+import { StatusBadgeComponent } from '../../../shared/components/status-badge/status-badge.component';
+import { getBillPaymentDetails, getBillTotalQuantity } from '../../../core/utils/bill-display.helper';
 
 @Component({
   selector: 'app-billing-generate',
+  standalone: true,
+  imports: [
+    DatePipe,
+    DecimalPipe,
+    TitleCasePipe,
+    ReactiveFormsModule,
+    ButtonModule,
+    CardModule,
+    InputTextModule,
+    SelectModule,
+    TableModule,
+    LoadingSpinnerComponent,
+    StatusBadgeComponent,
+  ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: 'billinggenerate.html',
   styleUrls: ['./billing-generate.component.scss'],
 })
-export class BillingGenerateComponent implements OnInit, OnDestroy {
+export class BillingGenerateComponent implements OnInit {
+  private readonly route = inject(ActivatedRoute);
+  readonly router = inject(Router);
+  private readonly fb = inject(FormBuilder);
+  private readonly billingService = inject(BillingService);
+  private readonly printer = inject(ThermalPrinterService);
+  private readonly dialog = inject(DialogService);
+  private readonly toast = inject(ToastService);
+  private readonly appSettings = inject(AppSettingsService);
+
   orderId = '';
-  bill: any = null;
-  loading = true;
-  errorMsg = '';
-  paying = false;
-  applyingDiscount = false;
-  printing = false;
-  restaurantName = 'Restaurant POS';
-  currencySymbol = '';
-  invoiceFooter = 'Thank you for dining with us!';
-  maxDiscountPct = 20;
+  readonly bill = signal<any>(null);
+  readonly loading = signal(true);
+  readonly errorMsg = signal('');
+  readonly paying = signal(false);
+  readonly applyingDiscount = signal(false);
+  readonly printing = signal(false);
 
-  payForm!: FormGroup;
-  discountForm!: FormGroup;
-  private settingsSub?: Subscription;
+  readonly restaurantName = this.appSettings.restaurantName;
+  readonly currencySymbol = computed(() => (this.appSettings.currencySymbol() || '').trim());
+  readonly invoiceFooter = this.appSettings.invoiceFooter;
+  readonly maxDiscountPct = computed(() => this.appSettings.settings().maxDiscountPercentage ?? 20);
 
-  constructor(
-    private route: ActivatedRoute,
-    public router: Router,
-    private fb: FormBuilder,
-    private billingService: BillingService,
-    private printer: ThermalPrinterService,
-    private dialog: MatDialog,
-    private snack: MatSnackBar,
-    private cdr: ChangeDetectorRef,
-    private appSettings: AppSettingsService,
-  ) {}
+  readonly discountTypes = computed(() => [
+    { label: 'No Discount', value: 'none' },
+    { label: 'Percentage (%)', value: 'percentage' },
+    { label: `Fixed (${this.currencySymbol() || 'Amt'})`, value: 'fixed' },
+  ]);
+
+  readonly paymentMethods = [
+    { label: '💵 Cash', value: 'cash' },
+    { label: '💳 Card', value: 'card' },
+    { label: '📱 UPI', value: 'upi' },
+  ];
+
+  readonly discountForm: FormGroup = this.fb.group({
+    discountType: ['none'],
+    discountValue: [0, Validators.min(0)],
+  });
+
+  readonly payForm: FormGroup = this.fb.group({
+    method: ['cash', Validators.required],
+    amount: [null, [Validators.required, Validators.min(0.01)]],
+  });
 
   ngOnInit(): void {
-    this.applySettings(this.appSettings.snapshot);
-    this.settingsSub = this.appSettings.settings$.subscribe(settings => {
-      this.applySettings(settings);
-      this.cdr.markForCheck();
-    });
     this.orderId = this.route.snapshot.queryParamMap.get('orderId') || '';
 
-    this.discountForm = this.fb.group({
-      discountType: ['none'],
-      discountValue: [0, Validators.min(0)],
-    });
-    this.payForm = this.fb.group({
-      method: ['cash', Validators.required],
-      amount: [null, [Validators.required, Validators.min(0.01)]],
-    });
-
     if (!this.orderId) {
-      this.loading = false;
-      this.errorMsg = 'No order selected for billing.';
+      this.loading.set(false);
+      this.errorMsg.set('No order selected for billing.');
       return;
     }
 
@@ -71,22 +95,19 @@ export class BillingGenerateComponent implements OnInit, OnDestroy {
   }
 
   private loadOrAutoGenerateBill(): void {
-    this.loading = true;
-    this.errorMsg = '';
+    this.loading.set(true);
+    this.errorMsg.set('');
     this.billingService.getBillByOrderId(this.orderId).subscribe({
       next: res => {
         const existing = (res as any).data;
         if (existing && existing.status !== 'cancelled') {
           this.setBill(existing);
-          this.loading = false;
-          this.cdr.markForCheck();
+          this.loading.set(false);
         } else {
           this.autoGenerateBill();
         }
       },
-      error: () => {
-        this.autoGenerateBill();
-      },
+      error: () => this.autoGenerateBill(),
     });
   }
 
@@ -94,19 +115,17 @@ export class BillingGenerateComponent implements OnInit, OnDestroy {
     this.billingService.generateBill({ orderId: this.orderId, discountType: 'none', discountValue: 0 }).subscribe({
       next: res => {
         this.setBill((res as any).data);
-        this.loading = false;
-        this.cdr.markForCheck();
+        this.loading.set(false);
       },
       error: err => {
-        this.loading = false;
-        this.errorMsg = err.userMessage || err.error?.message || 'Could not load or generate bill for this order.';
-        this.cdr.markForCheck();
+        this.loading.set(false);
+        this.errorMsg.set(err.userMessage || err.error?.message || 'Could not load or generate bill for this order.');
       },
     });
   }
 
   private setBill(bill: any): void {
-    this.bill = bill;
+    this.bill.set(bill);
     if (bill) {
       this.discountForm.patchValue({
         discountType: bill.discountType || 'none',
@@ -117,68 +136,67 @@ export class BillingGenerateComponent implements OnInit, OnDestroy {
   }
 
   applyDiscount(): void {
-    if (!this.bill || this.applyingDiscount) return;
-    this.applyingDiscount = true;
+    const b = this.bill();
+    if (!b || this.applyingDiscount()) return;
+    this.applyingDiscount.set(true);
     const { discountType, discountValue } = this.discountForm.value;
     const cleanValue = discountType === 'none' ? 0 : Math.max(0, Number(discountValue) || 0);
 
-    this.billingService.updateDiscount(this.bill._id, { discountType, discountValue: cleanValue }).subscribe({
+    this.billingService.updateDiscount(b._id, { discountType, discountValue: cleanValue }).subscribe({
       next: res => {
         this.setBill((res as any).data);
-        this.applyingDiscount = false;
-        this.snack.open('Discount updated', 'OK', { duration: 2000 });
-        this.cdr.markForCheck();
+        this.applyingDiscount.set(false);
+        this.toast.success('Discount updated');
       },
       error: err => {
-        this.applyingDiscount = false;
-        this.snack.open(err.userMessage || err.error?.message || 'Could not update discount', 'OK', { duration: 4000 });
-        this.cdr.markForCheck();
+        this.applyingDiscount.set(false);
+        this.toast.error(err.userMessage || err.error?.message || 'Could not update discount');
       },
     });
   }
 
   pay(): void {
-    this.paying = true;
+    const b = this.bill();
+    if (!b || this.paying() || this.payForm.invalid) return;
+    this.paying.set(true);
     const { method, amount } = this.payForm.value;
-    this.billingService.recordPayment(this.bill._id, [{ method, amount }]).subscribe({
+    this.billingService.recordPayment(b._id, [{ method, amount }]).subscribe({
       next: res => {
         this.setBill((res as any).data);
-        this.paying = false;
-        this.snack.open('✅ Payment collected! Table is now available.', 'OK', { duration: 3000 });
-        this.cdr.markForCheck();
+        this.paying.set(false);
+        this.toast.success('Payment collected! Table is now available.');
       },
       error: err => {
-        this.paying = false;
-        this.snack.open(err.userMessage || err.error?.message || 'Payment failed', 'OK', { duration: 4000 });
-        this.cdr.markForCheck();
+        this.paying.set(false);
+        this.toast.error(err.userMessage || err.error?.message || 'Payment failed');
       },
     });
   }
 
   openPrinterSetup(): void {
     this.dialog.open(PrinterSettingsDialogComponent, {
+      header: 'Thermal Printer Setup (This Device)',
       width: '460px',
-      maxWidth: 'calc(100vw - 32px)',
+      modal: true,
+      dismissableMask: true,
     });
   }
 
   async print(): Promise<void> {
-    if (!this.bill || this.printing) return;
-    this.printing = true;
+    const b = this.bill();
+    if (!b || this.printing()) return;
+    this.printing.set(true);
     try {
-      await this.printer.printBill(this.bill);
+      await this.printer.printBill(b);
       if (this.printer.snapshot.mode !== 'browser') {
-        this.snack.open('Receipt sent to printer', 'OK', { duration: 2000 });
+        this.toast.success('Receipt sent to printer');
       }
     } catch (err: any) {
-      this.snack.open(err?.message || 'Print failed — check Printer Setup', 'OK', { duration: 4000 });
+      this.toast.error(err?.message || 'Print failed — check Printer Setup');
     } finally {
-      this.printing = false;
-      this.cdr.markForCheck();
+      this.printing.set(false);
     }
   }
-
-  ngOnDestroy(): void { this.settingsSub?.unsubscribe(); }
 
   formatTableLabel(tableNumber: any): string {
     const raw = String(tableNumber ?? '').trim();
@@ -186,12 +204,6 @@ export class BillingGenerateComponent implements OnInit, OnDestroy {
     return /^table\b/i.test(raw) ? raw : `Table ${raw}`;
   }
 
-  private applySettings(settings: { restaurantName: string; currencySymbol: string; invoiceFooter: string; maxDiscountPercentage?: number }): void {
-    this.restaurantName = settings.restaurantName;
-    this.currencySymbol = (settings.currencySymbol ?? '').trim();
-    this.invoiceFooter = settings.invoiceFooter;
-    if (typeof settings.maxDiscountPercentage === 'number') {
-      this.maxDiscountPct = settings.maxDiscountPercentage;
-    }
-  }
+  readonly paymentSummary = computed(() => getBillPaymentDetails(this.bill()));
+  readonly totalQuantity = computed(() => getBillTotalQuantity(this.bill()));
 }
