@@ -14,5 +14,8 @@ dist/
 logs/
 uploads/
 /frontend/.angular/
+/frontend/android/app/src/main/assets/public/
+*.apk
+*.aab
 .DS_Store
 coverage/
