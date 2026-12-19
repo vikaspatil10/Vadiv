@@ -6,6 +6,9 @@
     "start": "ng serve",
     "build": "ng build",
     "build:prod": "ng build --configuration production --progress=false && node scripts/write-runtime-config.js",
+    "cap:sync": "cap sync android",
+    "android:prepare": "npm run build:prod && cap sync android",
+    "android:open": "cap open android",
     "test": "echo No frontend tests configured",
     "lint": "ng lint"
   },
@@ -18,6 +21,8 @@
     "@angular/forms": "^21.2.27",
     "@angular/platform-browser": "^21.2.27",
     "@angular/router": "^21.2.27",
+    "@capacitor/android": "^8.7.1",
+    "@capacitor/core": "^8.7.1",
     "@primeuix/themes": "^2.0.3",
     "primeicons": "^8.1.0",
     "primeng": "^21.1.10",
@@ -31,6 +36,7 @@
     "@angular/build": "^21.2.33",
     "@angular/cli": "^21.2.33",
     "@angular/compiler-cli": "^21.2.27",
+    "@capacitor/cli": "^8.7.1",
     "typescript": "~5.9.3"
   }
 }
