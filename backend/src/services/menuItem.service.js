@@ -1,5 +1,5 @@
 'use strict';
-const path = require('path');
+const crypto = require('crypto');
 const multer = require('multer');
 const menuItemRepo = require('../repositories/menuItem.repository');
 const menuCategoryRepo = require('../repositories/menuCategory.repository');
@@ -8,17 +8,27 @@ const { NotFoundError, ValidationError } = require('../utils/errors');
 const { parsePagination } = require('../utils/pagination');
 const config = require('../config/env');
 
+const ALLOWED_IMAGE_MIME_TYPES = {
+  'image/jpeg': '.jpg',
+  'image/png': '.png',
+  'image/webp': '.webp',
+};
+
 const storage = multer.diskStorage({
   destination: (req, file, cb) => cb(null, config.upload.dir),
-  filename: (req, file, cb) => {
-    const ext = path.extname(file.originalname);
-    cb(null, `menu-${Date.now()}${ext}`);
+  filename: (_req, file, cb) => {
+    const ext = ALLOWED_IMAGE_MIME_TYPES[file.mimetype];
+    if (!ext) return cb(new ValidationError('Only JPEG, PNG, and WebP images are allowed'));
+    cb(null, `menu-${Date.now()}-${crypto.randomBytes(6).toString('hex')}${ext}`);
   },
 });
 
-const fileFilter = (req, file, cb) => {
-  if (file.mimetype.startsWith('image/')) cb(null, true);
-  else cb(new ValidationError('Only image files are allowed'), false);
+const fileFilter = (_req, file, cb) => {
+  if (Object.prototype.hasOwnProperty.call(ALLOWED_IMAGE_MIME_TYPES, file.mimetype)) {
+    cb(null, true);
+  } else {
+    cb(new ValidationError('Only JPEG, PNG, and WebP images are allowed'), false);
+  }
 };
 
 const upload = multer({
