@@ -1,4 +1,5 @@
 import { Injectable, inject, signal } from '@angular/core';
+import { Capacitor, registerPlugin } from '@capacitor/core';
 import { BehaviorSubject } from 'rxjs';
 import { AppSettingsService } from './app-settings.service';
 import { AuthService } from './auth.service';
@@ -16,8 +17,25 @@ export interface PrinterConfig {
   mode: PrinterMode;
   paperWidth: PaperWidth;
   deviceName?: string;
+  deviceAddress?: string;
   agentUrl?: string;
 }
+
+export interface PairedBluetoothDevice {
+  name: string;
+  address: string;
+}
+
+interface NativeBluetoothPrinterPlugin {
+  getPairedDevices(): Promise<{ devices: PairedBluetoothDevice[] }>;
+  connect(options: { address: string }): Promise<{ name: string; address: string; connected: boolean }>;
+  write(options: { data: string; address?: string }): Promise<void>;
+  disconnect(): Promise<{ connected: boolean }>;
+  isConnected(): Promise<{ connected: boolean; name?: string; address?: string }>;
+  openBluetoothSettings(): Promise<void>;
+}
+
+const NativeBluetoothPrinter = registerPlugin<NativeBluetoothPrinterPlugin>('BluetoothPrinter');
 
 export interface KotPrintPayload {
   order: any;
@@ -47,20 +65,30 @@ export class ThermalPrinterService {
 
   private bleDevice: any = null;
   private bleCharacteristic: any = null;
+  readonly isNativeAndroid = Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android';
+  readonly nativeConnected = signal(false);
   private readonly logoUrl = 'assets/logo.jpg';
   private logoPrintDataUrl: string | null = null;
   private logoEscPosBytes: Uint8Array | null = null;
   private logoLoadPromise: Promise<void> | null = null;
+
+  constructor() {
+    if (this.isNativeAndroid) {
+      void this.refreshNativeBluetoothStatus();
+    }
+  }
 
   get snapshot(): PrinterConfig {
     return this.config();
   }
 
   get isBluetoothSupported(): boolean {
+    if (this.isNativeAndroid) return true;
     return typeof navigator !== 'undefined' && !!(navigator as any).bluetooth;
   }
 
   get isBluetoothConnected(): boolean {
+    if (this.isNativeAndroid) return this.nativeConnected();
     return !!(this.bleDevice?.gatt?.connected && this.bleCharacteristic);
   }
 
@@ -73,6 +101,7 @@ export class ThermalPrinterService {
           mode: parsed.mode || 'browser',
           paperWidth: parsed.paperWidth === '58mm' ? '58mm' : '80mm',
           deviceName: parsed.deviceName || '',
+          deviceAddress: parsed.deviceAddress || '',
           agentUrl: parsed.agentUrl || 'http://127.0.0.1:9100/print',
         };
       }
@@ -88,7 +117,66 @@ export class ThermalPrinterService {
   }
 
   // ── Bluetooth Pairing ──────────────────────────────────────────────────────
+  async refreshNativeBluetoothStatus(): Promise<void> {
+    if (!this.isNativeAndroid) return;
+    try {
+      const status = await NativeBluetoothPrinter.isConnected();
+      this.nativeConnected.set(!!status.connected);
+      if (status.connected && (status.name || status.address)) {
+        this.saveConfig({
+          deviceName: status.name || this.snapshot.deviceName,
+          deviceAddress: status.address || this.snapshot.deviceAddress,
+        });
+      }
+    } catch {
+      this.nativeConnected.set(false);
+    }
+  }
+
+  async listPairedBluetoothDevices(): Promise<PairedBluetoothDevice[]> {
+    if (!this.isNativeAndroid) return [];
+    const res = await NativeBluetoothPrinter.getPairedDevices();
+    return Array.isArray(res?.devices) ? res.devices : [];
+  }
+
+  async connectNativeBluetooth(device: PairedBluetoothDevice): Promise<string> {
+    const res = await NativeBluetoothPrinter.connect({ address: device.address });
+    const name = res?.name || device.name || 'Bluetooth Printer';
+    const address = res?.address || device.address;
+    this.nativeConnected.set(!!res?.connected);
+    this.saveConfig({ mode: 'bluetooth', deviceName: name, deviceAddress: address });
+    return name;
+  }
+
+  async disconnectBluetooth(): Promise<void> {
+    if (this.isNativeAndroid) {
+      await NativeBluetoothPrinter.disconnect();
+      this.nativeConnected.set(false);
+      return;
+    }
+    if (this.bleDevice?.gatt?.connected) {
+      this.bleDevice.gatt.disconnect();
+    }
+    this.bleCharacteristic = null;
+  }
+
+  async openBluetoothSettings(): Promise<void> {
+    if (!this.isNativeAndroid) return;
+    await NativeBluetoothPrinter.openBluetoothSettings();
+  }
+
   async connectBluetooth(): Promise<string> {
+    if (this.isNativeAndroid) {
+      const address = this.snapshot.deviceAddress;
+      if (address) {
+        return this.connectNativeBluetooth({
+          name: this.snapshot.deviceName || 'Bluetooth Printer',
+          address,
+        });
+      }
+      throw new Error('Select a paired Bluetooth printer from the list below.');
+    }
+
     const bt = (navigator as any).bluetooth;
     if (!bt) {
       throw new Error('Web Bluetooth is not supported in this browser. Use Chrome on Android/Desktop or select RawBT.');
@@ -315,6 +403,19 @@ export class ThermalPrinterService {
   private async dispatchEscPos(bytes: Uint8Array, kind: string): Promise<void> {
     const cfg = this.snapshot;
     if (cfg.mode === 'bluetooth') {
+      if (this.isNativeAndroid) {
+        try {
+          await NativeBluetoothPrinter.write({
+            data: this.bytesToBase64(bytes),
+            address: cfg.deviceAddress || undefined,
+          });
+          this.nativeConnected.set(true);
+        } catch (err) {
+          this.nativeConnected.set(false);
+          throw err;
+        }
+        return;
+      }
       await this.writeBle(bytes);
       return;
     }

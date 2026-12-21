@@ -4,7 +4,12 @@ import { ButtonModule } from 'primeng/button';
 import { DynamicDialogRef } from 'primeng/dynamicdialog';
 import { InputTextModule } from 'primeng/inputtext';
 import { SelectModule } from 'primeng/select';
-import { PaperWidth, PrinterMode, ThermalPrinterService } from '../../../core/services/thermal-printer.service';
+import {
+  PairedBluetoothDevice,
+  PaperWidth,
+  PrinterMode,
+  ThermalPrinterService,
+} from '../../../core/services/thermal-printer.service';
 import { ToastService } from '../../../core/services/toast.service';
 
 @Component({
@@ -21,7 +26,7 @@ export class PrinterSettingsDialogComponent implements OnInit {
   readonly dialogRef = inject(DynamicDialogRef);
 
   readonly modeOptions: Array<{ label: string; value: PrinterMode }> = [
-    { label: 'Bluetooth Direct (BLE ESC/POS — Android Chrome / PC)', value: 'bluetooth' },
+    { label: 'Bluetooth Direct (ESC/POS — Android App / Chrome / PC)', value: 'bluetooth' },
     { label: 'Android RawBT App (All Classic Bluetooth & USB Printers)', value: 'rawbt' },
     { label: 'Local LAN / Counter Print Agent (HTTP)', value: 'local_agent' },
     { label: 'Browser / System Print Dialog (58mm / 80mm)', value: 'browser' },
@@ -35,8 +40,11 @@ export class PrinterSettingsDialogComponent implements OnInit {
   mode: PrinterMode = 'browser';
   paperWidth: PaperWidth = '80mm';
   deviceName = signal('');
+  deviceAddress = signal('');
   agentUrl = 'http://127.0.0.1:9100/print';
   readonly busy = signal(false);
+  readonly loadingDevices = signal(false);
+  readonly pairedDevices = signal<PairedBluetoothDevice[]>([]);
   readonly errorMsg = signal('');
 
   ngOnInit(): void {
@@ -44,7 +52,12 @@ export class PrinterSettingsDialogComponent implements OnInit {
     this.mode = cfg.mode;
     this.paperWidth = cfg.paperWidth;
     this.deviceName.set(cfg.deviceName || '');
+    this.deviceAddress.set(cfg.deviceAddress || '');
     this.agentUrl = cfg.agentUrl || 'http://127.0.0.1:9100/print';
+
+    if (this.printer.isNativeAndroid && this.mode === 'bluetooth') {
+      void this.loadPairedDevices();
+    }
   }
 
   onChange(): void {
@@ -54,6 +67,60 @@ export class PrinterSettingsDialogComponent implements OnInit {
       paperWidth: this.paperWidth,
       agentUrl: this.agentUrl,
     });
+    if (this.printer.isNativeAndroid && this.mode === 'bluetooth' && this.pairedDevices().length === 0) {
+      void this.loadPairedDevices();
+    }
+  }
+
+  async loadPairedDevices(): Promise<void> {
+    if (!this.printer.isNativeAndroid) return;
+    this.loadingDevices.set(true);
+    this.errorMsg.set('');
+    try {
+      await this.printer.refreshNativeBluetoothStatus();
+      const devices = await this.printer.listPairedBluetoothDevices();
+      this.pairedDevices.set(devices);
+    } catch (err: any) {
+      this.errorMsg.set(err?.message || 'Could not load paired Bluetooth devices');
+    } finally {
+      this.loadingDevices.set(false);
+    }
+  }
+
+  async connectDevice(device: PairedBluetoothDevice): Promise<void> {
+    this.busy.set(true);
+    this.errorMsg.set('');
+    try {
+      const name = await this.printer.connectNativeBluetooth(device);
+      this.deviceName.set(name);
+      this.deviceAddress.set(device.address);
+      this.toast.success(`Connected to ${name}`);
+    } catch (err: any) {
+      this.errorMsg.set(err?.message || 'Bluetooth connection failed');
+    } finally {
+      this.busy.set(false);
+    }
+  }
+
+  async disconnectBluetooth(): Promise<void> {
+    this.busy.set(true);
+    this.errorMsg.set('');
+    try {
+      await this.printer.disconnectBluetooth();
+      this.toast.success('Bluetooth printer disconnected');
+    } catch (err: any) {
+      this.errorMsg.set(err?.message || 'Could not disconnect');
+    } finally {
+      this.busy.set(false);
+    }
+  }
+
+  async openBluetoothSettings(): Promise<void> {
+    try {
+      await this.printer.openBluetoothSettings();
+    } catch (err: any) {
+      this.errorMsg.set(err?.message || 'Could not open Bluetooth settings');
+    }
   }
 
   async pairBluetooth(): Promise<void> {

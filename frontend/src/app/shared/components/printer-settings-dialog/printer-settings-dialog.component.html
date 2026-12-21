@@ -20,16 +20,64 @@
             <span class="bt-connected">Connected ({{ deviceName() || 'Printer' }})</span>
           } @else {
             <span class="bt-disconnected">
-              {{ deviceName() ? ('Last paired: ' + deviceName() + ' (tap Connect)') : 'Not paired yet' }}
+              {{ deviceName() ? ('Last paired: ' + deviceName()) : 'Not paired yet' }}
             </span>
           }
         </div>
-        <p-button [label]="busy() ? 'Connecting…' : (printer.isBluetoothConnected ? 'Switch' : 'Pair / Connect')"
-          icon="pi pi-bluetooth" size="small" [loading]="busy()" [disabled]="busy()" (onClick)="pairBluetooth()"></p-button>
+        @if (printer.isNativeAndroid) {
+          <div class="bt-actions">
+            @if (printer.isBluetoothConnected) {
+              <p-button label="Disconnect" size="small" [outlined]="true" severity="secondary"
+                [disabled]="busy()" (onClick)="disconnectBluetooth()"></p-button>
+            }
+            <p-button icon="pi pi-refresh" size="small" [outlined]="true"
+              [loading]="loadingDevices()" [disabled]="loadingDevices() || busy()"
+              (onClick)="loadPairedDevices()" title="Refresh paired devices"></p-button>
+          </div>
+        } @else {
+          <p-button [label]="busy() ? 'Connecting…' : (printer.isBluetoothConnected ? 'Switch' : 'Pair / Connect')"
+            icon="pi pi-bluetooth" size="small" [loading]="busy()" [disabled]="busy()" (onClick)="pairBluetooth()"></p-button>
+        }
       </div>
-      <div class="bluetooth-note">
-        Works on Android Chrome &amp; Desktop Chrome/Edge over HTTPS. If your printer only uses Classic Bluetooth (SPP) and doesn't appear, switch mode to <strong>Android RawBT App</strong>.
-      </div>
+
+      @if (printer.isNativeAndroid) {
+        <div class="bt-device-list">
+          @if (loadingDevices()) {
+            <div class="bt-empty">Loading paired Bluetooth devices…</div>
+          } @else if (pairedDevices().length === 0) {
+            <div class="bt-empty">
+              No paired Bluetooth devices found. Pair your printer in Android Bluetooth Settings first, then tap Refresh.
+            </div>
+          } @else {
+            @for (dev of pairedDevices(); track dev.address) {
+              <div class="bt-device-row" [class.active]="printer.isBluetoothConnected && dev.address === deviceAddress()">
+                <div class="bt-device-info">
+                  <div class="bt-device-name">{{ dev.name }}</div>
+                  <div class="bt-device-addr">{{ dev.address }}</div>
+                </div>
+                <p-button
+                  [label]="(printer.isBluetoothConnected && dev.address === deviceAddress()) ? 'Connected' : 'Connect'"
+                  [icon]="(printer.isBluetoothConnected && dev.address === deviceAddress()) ? 'pi pi-check' : 'pi pi-link'"
+                  size="small"
+                  [outlined]="!(printer.isBluetoothConnected && dev.address === deviceAddress())"
+                  [disabled]="busy() || (printer.isBluetoothConnected && dev.address === deviceAddress())"
+                  (onClick)="connectDevice(dev)"></p-button>
+              </div>
+            }
+          }
+        </div>
+        <div class="bt-footer-row">
+          <p-button label="Open Bluetooth Settings" icon="pi pi-cog" size="small" [text]="true"
+            (onClick)="openBluetoothSettings()"></p-button>
+        </div>
+        <div class="bluetooth-note">
+          Connects directly to Classic Bluetooth (SPP) thermal printers paired on this Android device. Once selected, future prints auto-reconnect automatically.
+        </div>
+      } @else {
+        <div class="bluetooth-note">
+          Works on Android Chrome &amp; Desktop Chrome/Edge over HTTPS. If your printer only uses Classic Bluetooth (SPP) and doesn't appear, switch mode to <strong>Android RawBT App</strong> or use the Android app.
+        </div>
+      }
     </div>
   }
 

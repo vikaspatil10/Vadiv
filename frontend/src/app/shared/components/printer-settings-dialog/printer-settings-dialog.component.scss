@@ -42,6 +42,68 @@
   margin-top: 8px;
 }
 
+.bt-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.bt-device-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.bt-device-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: #ffffff;
+  border: 1px solid #e0e0e0;
+
+  &.active {
+    border-color: #2e7d32;
+    background: #f1f8e9;
+  }
+}
+
+.bt-device-info {
+  min-width: 0;
+}
+
+.bt-device-name {
+  font-weight: 600;
+  font-size: 13px;
+  color: #212121;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bt-device-addr {
+  font-size: 11px;
+  color: #757575;
+}
+
+.bt-empty {
+  padding: 8px;
+  font-size: 12px;
+  color: #666;
+  background: #ffffff;
+  border-radius: 6px;
+  border: 1px dashed #ccc;
+}
+
+.bt-footer-row {
+  margin-top: 6px;
+  display: flex;
+  justify-content: flex-start;
+}
+
 .rawbt-box {
   background: #ede7f6;
   padding: 12px;
