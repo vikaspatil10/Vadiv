@@ -68,6 +68,7 @@ export class ThermalPrinterService {
   readonly isNativeAndroid = Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android';
   readonly nativeConnected = signal(false);
   private readonly logoUrl = 'assets/logo.jpg';
+  private logoImage: HTMLImageElement | null = null;
   private logoPrintDataUrl: string | null = null;
   private logoEscPosBytes: Uint8Array | null = null;
   private logoLoadPromise: Promise<void> | null = null;
@@ -106,7 +107,7 @@ export class ThermalPrinterService {
         };
       }
     } catch { /* ignore */ }
-    return { mode: 'browser', paperWidth: '80mm', agentUrl: 'http://127.0.0.1:9100/print' };
+    return { mode: 'browser', paperWidth: '58mm', agentUrl: 'http://127.0.0.1:9100/print' };
   }
 
   saveConfig(partial: Partial<PrinterConfig>): void {
@@ -243,13 +244,14 @@ export class ThermalPrinterService {
 
   // ── Public Print Entry Points ──────────────────────────────────────────────
   async printKot(payload: KotPrintPayload): Promise<void> {
+    await this.ensureBillLogoReady();
     const cfg = this.snapshot;
     if (cfg.mode === 'browser') {
       await this.printHtmlInIframe(this.buildKotHtml(payload, cfg.paperWidth));
       return;
     }
 
-    const bytes = this.buildKotEscPos(payload, cfg.paperWidth);
+    const bytes = this.buildKotRasterEscPos(payload, cfg.paperWidth) || this.buildKotEscPos(payload, cfg.paperWidth);
     await this.dispatchEscPos(bytes, 'kot');
   }
 
@@ -261,11 +263,12 @@ export class ThermalPrinterService {
       return;
     }
 
-    const bytes = this.buildBillEscPos(bill, cfg.paperWidth);
+    const bytes = this.buildBillRasterEscPos(bill, cfg.paperWidth) || this.buildBillEscPos(bill, cfg.paperWidth);
     await this.dispatchEscPos(bytes, 'bill');
   }
 
   async testPrint(): Promise<void> {
+    await this.ensureBillLogoReady();
     const cfg = this.snapshot;
     const sampleOrder = {
       orderNumber: 'TEST-KOT-001',
@@ -274,13 +277,14 @@ export class ThermalPrinterService {
       waiterId: { name: this.authService.getCurrentUser()?.name || 'Staff' },
       items: [
         { menuItemSnapshot: { name: 'Printer Test Item' }, quantity: 1, specialInstructions: 'Connection OK' },
+        { menuItemSnapshot: { name: 'बटर रोटी (Marathi Test)' }, quantity: 2 },
       ],
     };
     if (cfg.mode === 'browser') {
       await this.printHtmlInIframe(this.buildKotHtml({ order: sampleOrder }, cfg.paperWidth));
       return;
     }
-    const bytes = this.buildKotEscPos({ order: sampleOrder }, cfg.paperWidth);
+    const bytes = this.buildKotRasterEscPos({ order: sampleOrder }, cfg.paperWidth) || this.buildKotEscPos({ order: sampleOrder }, cfg.paperWidth);
     await this.dispatchEscPos(bytes, 'test');
   }
 
@@ -303,6 +307,7 @@ export class ThermalPrinterService {
       img.onload = () => {
         clearTimeout(timer);
         try {
+          this.logoImage = img;
           this.logoPrintDataUrl = this.renderMonochromeDataUrl(img, 180);
           this.logoEscPosBytes = this.renderEscPosBitmap(img, 144);
         } catch {
@@ -441,7 +446,510 @@ export class ThermalPrinterService {
     }
   }
 
-  // ── ESC/POS Builders ───────────────────────────────────────────────────────
+  // ── ESC/POS Raster Canvas Builders (Marathi / Unicode + Exact Layout) ─────
+  private readonly rasterFont = "'Noto Sans Devanagari', 'Roboto', 'Droid Sans Fallback', Arial, Helvetica, sans-serif";
+
+  private rasterWidth(paper: PaperWidth): number {
+    return paper === '58mm' ? 384 : 576;
+  }
+
+  private wrapCanvasText(ctx: CanvasRenderingContext2D, text: string, maxWidth: number): string[] {
+    const rawLines = String(text ?? '').split('\n');
+    const result: string[] = [];
+
+    for (const rawLine of rawLines) {
+      const trimmed = rawLine.trim();
+      if (!trimmed) {
+        result.push('');
+        continue;
+      }
+
+      const words = trimmed.split(/\s+/);
+      let current = '';
+
+      for (const word of words) {
+        const candidate = current ? `${current} ${word}` : word;
+        if (ctx.measureText(candidate).width <= maxWidth) {
+          current = candidate;
+          continue;
+        }
+        if (current) {
+          result.push(current);
+          current = '';
+        }
+        if (ctx.measureText(word).width <= maxWidth) {
+          current = word;
+        } else {
+          // Only break inside a single word if it is wider than the column itself
+          let chunk = '';
+          for (const ch of Array.from(word)) {
+            const next = chunk + ch;
+            if (chunk && ctx.measureText(next).width > maxWidth) {
+              result.push(chunk);
+              chunk = ch;
+            } else {
+              chunk = next;
+            }
+          }
+          current = chunk;
+        }
+      }
+      if (current) {
+        result.push(current);
+      }
+    }
+
+    return result.length > 0 ? result : [''];
+  }
+
+  private canvasToEscPosBands(canvas: HTMLCanvasElement, bandHeight = 200): Uint8Array {
+    const width = canvas.width;
+    const height = canvas.height;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return new Uint8Array(0);
+
+    const bytesPerRow = Math.ceil(width / 8);
+    const imgData = ctx.getImageData(0, 0, width, height).data;
+    const chunks: Uint8Array[] = [new Uint8Array([0x1b, 0x40, 0x1b, 0x61, 0x00])];
+
+    for (let yStart = 0; yStart < height; yStart += bandHeight) {
+      const h = Math.min(bandHeight, height - yStart);
+      const band = new Uint8Array(8 + bytesPerRow * h);
+      // GS v 0 m xL xH yL yH (raster bit image, normal 203 dpi)
+      band[0] = 0x1d;
+      band[1] = 0x76;
+      band[2] = 0x30;
+      band[3] = 0x00;
+      band[4] = bytesPerRow & 0xff;
+      band[5] = (bytesPerRow >> 8) & 0xff;
+      band[6] = h & 0xff;
+      band[7] = (h >> 8) & 0xff;
+
+      for (let y = 0; y < h; y++) {
+        const srcY = yStart + y;
+        for (let xByte = 0; xByte < bytesPerRow; xByte++) {
+          let byte = 0;
+          for (let bit = 0; bit < 8; bit++) {
+            const x = xByte * 8 + bit;
+            if (x < width) {
+              const idx = (srcY * width + x) * 4;
+              const lum = 0.299 * imgData[idx] + 0.587 * imgData[idx + 1] + 0.114 * imgData[idx + 2];
+              if (lum < 180 && imgData[idx + 3] > 128) {
+                byte |= 0x80 >> bit;
+              }
+            }
+          }
+          band[8 + y * bytesPerRow + xByte] = byte;
+        }
+      }
+      chunks.push(band);
+    }
+
+    // Feed paper & partial cut
+    chunks.push(new Uint8Array([0x1b, 0x64, 0x04, 0x1d, 0x56, 0x42, 0x00]));
+    return this.concatBytes(...chunks);
+  }
+
+  private renderReceiptCanvas(
+    paper: PaperWidth,
+    drawFn: (ctx: CanvasRenderingContext2D, width: number, padX: number, innerW: number, measureOnly: boolean) => number
+  ): Uint8Array | null {
+    if (typeof document === 'undefined') return null;
+
+    const width = this.rasterWidth(paper);
+    const padX = paper === '58mm' ? 8 : 12;
+    const innerW = width - padX * 2;
+
+    const probe = document.createElement('canvas');
+    probe.width = width;
+    probe.height = 100;
+    const probeCtx = probe.getContext('2d');
+    if (!probeCtx) return null;
+
+    const totalHeight = Math.max(100, Math.ceil(drawFn(probeCtx, width, padX, innerW, true)));
+
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = totalHeight;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, width, totalHeight);
+    ctx.fillStyle = '#000000';
+    ctx.strokeStyle = '#000000';
+    ctx.textBaseline = 'top';
+
+    drawFn(ctx, width, padX, innerW, false);
+    return this.canvasToEscPosBands(canvas);
+  }
+
+  private buildBillRasterEscPos(bill: any, paper: PaperWidth): Uint8Array | null {
+    const is58 = paper === '58mm';
+    const settings = this.appSettings.snapshot;
+    const branch = this.resolveBillBranch(bill);
+    const restaurantName = settings.restaurantName || 'Restaurant POS';
+    const isParcel = bill.orderType === 'parcel' || !bill.tableId;
+    const { isPaid, modeText, receivedTotal } = getBillPaymentDetails(bill);
+    const tableNum = bill.tableId?.tableNumber || '-';
+    const items = Array.isArray(bill.items) ? bill.items : [];
+    const totalQty = getBillTotalQuantity(bill);
+    const createdOn = formatReceiptTimestamp(bill.createdAt);
+    const cur = (settings.currencySymbol || '').trim();
+    const curPrefix = cur ? `${cur} ` : '';
+
+    const totalGst = Number(bill.totalGst) || 0;
+    const cgst = totalGst > 0 ? totalGst / 2 : 0;
+    const sgst = totalGst > 0 ? totalGst - cgst : 0;
+    const discount = Number(bill.discountAmount) || 0;
+
+    // Scaled font sizes tuned for 203 DPI thermal clarity
+    const titleSize = is58 ? 27 : 34;
+    const metaSize = is58 ? 19 : 23;
+    const itemSize = is58 ? 19 : 23;
+    const totalSize = is58 ? 30 : 36;
+    const footerSize = is58 ? 19 : 22;
+    const logoSize = is58 ? 132 : 164;
+
+    return this.renderReceiptCanvas(paper, (ctx, width, padX, innerW, measureOnly) => {
+      let y = is58 ? 8 : 12;
+      const centerX = width / 2;
+      const rightX = padX + innerW;
+
+      const drawRule = (gapTop = 6, gapBottom = 8, lineWidth = 2) => {
+        y += gapTop;
+        if (!measureOnly) {
+          ctx.fillStyle = '#000000';
+          ctx.fillRect(padX, y, innerW, lineWidth);
+        }
+        y += lineWidth + gapBottom;
+      };
+
+      const drawCenteredWrapped = (text: string, font: string, size: number, extraGap = 3) => {
+        ctx.font = font;
+        ctx.textAlign = 'center';
+        const lineH = Math.round(size * 1.28);
+        const lines = this.wrapCanvasText(ctx, text, innerW - 8);
+        for (const line of lines) {
+          if (!measureOnly) {
+            ctx.fillStyle = '#000000';
+            ctx.fillText(line, centerX, y);
+          }
+          y += lineH;
+        }
+        y += extraGap;
+      };
+
+      const drawLeftLine = (text: string, font: string, size: number, extraGap = 3) => {
+        ctx.font = font;
+        ctx.textAlign = 'left';
+        const lineH = Math.round(size * 1.28);
+        const lines = this.wrapCanvasText(ctx, text, innerW);
+        for (const line of lines) {
+          if (!measureOnly) {
+            ctx.fillStyle = '#000000';
+            ctx.fillText(line, padX, y);
+          }
+          y += lineH;
+        }
+        y += extraGap;
+      };
+
+      // Circular logo
+      if (this.logoImage) {
+        if (!measureOnly) {
+          const lx = centerX - logoSize / 2;
+          ctx.save();
+          ctx.beginPath();
+          ctx.arc(centerX, y + logoSize / 2, logoSize / 2, 0, Math.PI * 2);
+          ctx.closePath();
+          ctx.clip();
+          ctx.drawImage(this.logoImage, lx, y, logoSize, logoSize);
+          ctx.restore();
+        }
+        y += logoSize + 8;
+      }
+
+      // Header (centered like reference bill)
+      drawCenteredWrapped(restaurantName, `700 ${titleSize}px ${this.rasterFont}`, titleSize, 4);
+      if (branch?.address) {
+        drawCenteredWrapped(branch.address, `500 ${metaSize}px ${this.rasterFont}`, metaSize, 2);
+      }
+      if (branch?.gstNumber) {
+        drawCenteredWrapped(`GST Number:`, `500 ${metaSize}px ${this.rasterFont}`, metaSize, 0);
+        drawCenteredWrapped(branch.gstNumber, `600 ${metaSize}px ${this.rasterFont}`, metaSize, 2);
+      }
+      if (branch?.phone) {
+        drawCenteredWrapped(`Phone Number: ${branch.phone}`, `500 ${metaSize}px ${this.rasterFont}`, metaSize, 2);
+      }
+
+      drawRule(4, 8, 2);
+
+      // Bill metadata
+      drawLeftLine(`Bill No: ${bill.invoiceNumber || ''}`, `500 ${metaSize}px ${this.rasterFont}`, metaSize, 2);
+      drawLeftLine(`Created On: ${createdOn}`, `500 ${metaSize}px ${this.rasterFont}`, metaSize, 2);
+      drawLeftLine(`Bill To: ${isParcel ? 'Parcel Sale' : `Table ${tableNum}`}`, `500 ${metaSize}px ${this.rasterFont}`, metaSize, 2);
+
+      drawRule(6, 7, 2);
+
+      // 4-column table layout matching reference receipt
+      const nameW = Math.floor(innerW * 0.48);
+      const qtyR = padX + Math.floor(innerW * 0.60);
+      const rateR = padX + Math.floor(innerW * 0.79);
+      const totalR = rightX;
+
+      ctx.font = `700 ${itemSize}px ${this.rasterFont}`;
+      const headerH = Math.round(itemSize * 1.28);
+      if (!measureOnly) {
+        ctx.fillStyle = '#000000';
+        ctx.textAlign = 'left';
+        ctx.fillText('Item Name', padX, y);
+        ctx.textAlign = 'right';
+        ctx.fillText('Qty', qtyR, y);
+        ctx.fillText('Rate', rateR, y);
+        ctx.fillText('Total', totalR, y);
+      }
+      y += headerH;
+
+      drawRule(4, 7, 2);
+
+      // Item rows
+      ctx.font = `600 ${itemSize}px ${this.rasterFont}`;
+      const itemLineH = Math.round(itemSize * 1.32);
+      for (const r of items) {
+        const nameLines = this.wrapCanvasText(ctx, String(r.name || ''), nameW);
+        const qtyStr = String(r.quantity ?? '');
+        const rateStr = formatCleanMoney(r.unitPrice);
+        const totalStr = formatCleanMoney(r.lineTotal);
+
+        if (!measureOnly) {
+          ctx.fillStyle = '#000000';
+          ctx.textAlign = 'right';
+          ctx.fillText(qtyStr, qtyR, y);
+          ctx.fillText(rateStr, rateR, y);
+          ctx.fillText(totalStr, totalR, y);
+
+          ctx.textAlign = 'left';
+          for (let i = 0; i < nameLines.length; i++) {
+            ctx.fillText(nameLines[i], padX, y + i * itemLineH);
+          }
+        }
+        y += nameLines.length * itemLineH + 4;
+      }
+
+      drawRule(4, 7, 2);
+
+      // Item counts
+      drawLeftLine(`Total Items: ${items.length}`, `500 ${metaSize}px ${this.rasterFont}`, metaSize, 2);
+      drawLeftLine(`Total Quantity: ${totalQty}`, `500 ${metaSize}px ${this.rasterFont}`, metaSize, 2);
+
+      drawRule(5, 7, 2);
+
+      // Right-aligned summary rows (Sub Total / CGST / SGST / Discount)
+      const labelR = totalR - Math.floor(innerW * 0.34);
+      const drawSummaryRow = (label: string, value: string, bold = false) => {
+        ctx.font = `${bold ? '700' : '600'} ${metaSize}px ${this.rasterFont}`;
+        const h = Math.round(metaSize * 1.3);
+        if (!measureOnly) {
+          ctx.fillStyle = '#000000';
+          ctx.textAlign = 'right';
+          ctx.fillText(label, labelR, y);
+          ctx.fillText(value, totalR, y);
+        }
+        y += h + 2;
+      };
+
+      drawSummaryRow('Sub Total', formatCleanMoney(bill.subtotal));
+      if (totalGst > 0) {
+        drawSummaryRow('CGST', formatCleanMoney(cgst));
+        drawSummaryRow('SGST', formatCleanMoney(sgst));
+      }
+      if (discount > 0) {
+        drawSummaryRow('Discount', `-${formatCleanMoney(discount)}`);
+      }
+
+      drawRule(5, 8, 2);
+
+      // Centered bold Total banner
+      ctx.font = `800 ${totalSize}px ${this.rasterFont}`;
+      const totalH = Math.round(totalSize * 1.25);
+      if (!measureOnly) {
+        ctx.fillStyle = '#000000';
+        ctx.textAlign = 'center';
+        ctx.fillText(`Total ${curPrefix}${formatCleanMoney(bill.grandTotal)}`, centerX, y);
+      }
+      y += totalH;
+
+      drawRule(8, 8, 2);
+
+      // Payment info (if paid)
+      if (isPaid) {
+        const drawPayRow = (left: string, right: string) => {
+          ctx.font = `600 ${metaSize}px ${this.rasterFont}`;
+          const h = Math.round(metaSize * 1.3);
+          if (!measureOnly) {
+            ctx.fillStyle = '#000000';
+            ctx.textAlign = 'left';
+            ctx.fillText(left, padX, y);
+            ctx.textAlign = 'right';
+            ctx.fillText(right, rightX, y);
+          }
+          y += h + 2;
+        };
+
+        drawPayRow('Mode of Payment', modeText);
+        drawPayRow('Received', `${curPrefix}${formatCleanMoney(receivedTotal)}`);
+        drawRule(5, 8, 2);
+      }
+
+      // Footer
+      drawCenteredWrapped(
+        settings.invoiceFooter || 'Thank You! Visit Again!',
+        `600 ${footerSize}px ${this.rasterFont}`,
+        footerSize,
+        8
+      );
+
+      return y + 10;
+    });
+  }
+
+  private buildKotRasterEscPos(payload: KotPrintPayload, paper: PaperWidth): Uint8Array | null {
+    const is58 = paper === '58mm';
+    const order = payload.order || {};
+    const isParcel = order.orderType === 'parcel' || !order.tableId;
+    const tableNum = order.tableId?.tableNumber || order.tableNumber || '-';
+    const waiter = order.waiterId?.name || this.authService.getCurrentUser()?.name || 'Staff';
+    const restaurant = this.appSettings.snapshot.restaurantName || 'Restaurant POS';
+    const branch = this.authService.getActiveBranchName();
+    const items = this.resolveKotItems(payload);
+    const totalQty = items.reduce((s, i) => s + (Number(i.quantity) || 0), 0);
+
+    const titleSize = is58 ? 26 : 32;
+    const metaSize = is58 ? 19 : 23;
+    const itemSize = is58 ? 21 : 25;
+    const noteSize = is58 ? 17 : 20;
+
+    return this.renderReceiptCanvas(paper, (ctx, width, padX, innerW, measureOnly) => {
+      let y = is58 ? 8 : 12;
+      const centerX = width / 2;
+      const rightX = padX + innerW;
+
+      const drawRule = (gapTop = 6, gapBottom = 8, lineWidth = 2) => {
+        y += gapTop;
+        if (!measureOnly) {
+          ctx.fillStyle = '#000000';
+          ctx.fillRect(padX, y, innerW, lineWidth);
+        }
+        y += lineWidth + gapBottom;
+      };
+
+      const drawCenteredWrapped = (text: string, font: string, size: number, extraGap = 3) => {
+        ctx.font = font;
+        ctx.textAlign = 'center';
+        const lineH = Math.round(size * 1.28);
+        const lines = this.wrapCanvasText(ctx, text, innerW - 8);
+        for (const line of lines) {
+          if (!measureOnly) {
+            ctx.fillStyle = '#000000';
+            ctx.fillText(line, centerX, y);
+          }
+          y += lineH;
+        }
+        y += extraGap;
+      };
+
+      const drawLeftLine = (text: string, font: string, size: number, extraGap = 2) => {
+        ctx.font = font;
+        ctx.textAlign = 'left';
+        const lineH = Math.round(size * 1.28);
+        const lines = this.wrapCanvasText(ctx, text, innerW);
+        for (const line of lines) {
+          if (!measureOnly) {
+            ctx.fillStyle = '#000000';
+            ctx.fillText(line, padX, y);
+          }
+          y += lineH;
+        }
+        y += extraGap;
+      };
+
+      drawCenteredWrapped(restaurant, `700 ${titleSize}px ${this.rasterFont}`, titleSize, 2);
+      if (branch) {
+        drawCenteredWrapped(branch, `500 ${metaSize}px ${this.rasterFont}`, metaSize, 2);
+      }
+      drawCenteredWrapped(
+        payload.isSupplementary ? 'SUPPLEMENTARY KOT' : 'KITCHEN ORDER TICKET',
+        `700 ${metaSize}px ${this.rasterFont}`,
+        metaSize,
+        4
+      );
+      drawCenteredWrapped(
+        isParcel ? 'PARCEL / TAKEAWAY' : `TABLE: ${tableNum}`,
+        `800 ${titleSize - 2}px ${this.rasterFont}`,
+        titleSize - 2,
+        2
+      );
+
+      drawRule(4, 7, 2);
+
+      drawLeftLine(`Order: ${order.orderNumber || ''}`, `500 ${metaSize}px ${this.rasterFont}`, metaSize);
+      drawLeftLine(`Waiter: ${waiter}`, `500 ${metaSize}px ${this.rasterFont}`, metaSize);
+      drawLeftLine(`Time: ${formatReceiptTimestamp(new Date())}`, `500 ${metaSize}px ${this.rasterFont}`, metaSize);
+
+      drawRule(5, 7, 2);
+
+      const nameW = innerW - Math.floor(innerW * 0.18);
+      ctx.font = `700 ${metaSize}px ${this.rasterFont}`;
+      if (!measureOnly) {
+        ctx.fillStyle = '#000000';
+        ctx.textAlign = 'left';
+        ctx.fillText('Item', padX, y);
+        ctx.textAlign = 'right';
+        ctx.fillText('Qty', rightX, y);
+      }
+      y += Math.round(metaSize * 1.28);
+
+      drawRule(4, 7, 2);
+
+      const itemLineH = Math.round(itemSize * 1.32);
+      const noteLineH = Math.round(noteSize * 1.28);
+      for (const item of items) {
+        ctx.font = `700 ${itemSize}px ${this.rasterFont}`;
+        const nameLines = this.wrapCanvasText(ctx, item.name, nameW);
+        if (!measureOnly) {
+          ctx.fillStyle = '#000000';
+          ctx.textAlign = 'right';
+          ctx.fillText(`x${item.quantity}`, rightX, y);
+          ctx.textAlign = 'left';
+          for (let i = 0; i < nameLines.length; i++) {
+            ctx.fillText(nameLines[i], padX, y + i * itemLineH);
+          }
+        }
+        y += nameLines.length * itemLineH;
+
+        if (item.specialInstructions) {
+          ctx.font = `600 ${noteSize}px ${this.rasterFont}`;
+          const noteLines = this.wrapCanvasText(ctx, `* ${item.specialInstructions}`, innerW - 10);
+          for (const nl of noteLines) {
+            if (!measureOnly) {
+              ctx.fillStyle = '#000000';
+              ctx.textAlign = 'left';
+              ctx.fillText(nl, padX + 8, y);
+            }
+            y += noteLineH;
+          }
+        }
+        y += 6;
+      }
+
+      drawRule(3, 7, 2);
+      drawCenteredWrapped(`Total Items: ${totalQty}`, `700 ${metaSize}px ${this.rasterFont}`, metaSize, 8);
+      return y + 10;
+    });
+  }
+
+  // ── ESC/POS Text Builders (Fallback) ───────────────────────────────────────
   private cols(width: PaperWidth): number {
     return width === '58mm' ? 32 : 48;
   }
@@ -901,7 +1409,12 @@ export class ThermalPrinterService {
     <span>Sub Total</span>
     <span>${this.escapeHtml(curPrefix + formatCleanMoney(bill.subtotal))}</span>
   </div>
-  ${Number(bill.totalGst) > 0 ? `<div class="sum-row sub-row"><span>GST</span><span>${this.escapeHtml(curPrefix + formatCleanMoney(bill.totalGst))}</span></div>` : ''}
+  ${Number(bill.totalGst) > 0 ? (() => {
+    const cgst = Number(bill.totalGst) / 2;
+    const sgst = Number(bill.totalGst) - cgst;
+    return `<div class="sum-row sub-row"><span>CGST</span><span>${this.escapeHtml(curPrefix + formatCleanMoney(cgst))}</span></div>
+  <div class="sum-row sub-row"><span>SGST</span><span>${this.escapeHtml(curPrefix + formatCleanMoney(sgst))}</span></div>`;
+  })() : ''}
   ${Number(bill.discountAmount) > 0 ? `<div class="sum-row sub-row"><span>Discount</span><span>-${this.escapeHtml(curPrefix + formatCleanMoney(bill.discountAmount))}</span></div>` : ''}
 
   <div class="rule"></div>
