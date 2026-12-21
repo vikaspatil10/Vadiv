@@ -120,11 +120,16 @@ const createOrder = async ({ orderType = 'dine_in', tableId, items, idempotencyK
   return populated;
 };
 
-const addItemsToOrder = async (orderId, { items }, userId, branchId) => {
+const isAdminRole = (role) => ['admin', 'super_admin'].includes(String(role || '').toLowerCase());
+
+const addItemsToOrder = async (orderId, { items }, userId, branchId, userRole = '') => {
   const order = await orderRepo.findById(orderId, branchId);
   if (!order) throw new NotFoundError('Order');
 
-  const allowedStatuses = ['pending', 'accepted', 'preparing', 'ready', 'served'];
+  const isAdmin = isAdminRole(userRole);
+  const allowedStatuses = isAdmin
+    ? ['pending', 'accepted', 'preparing', 'ready', 'served', 'completed']
+    : ['pending', 'accepted', 'preparing', 'ready', 'served'];
   if (!allowedStatuses.includes(order.status)) {
     throw new ConflictError(`Cannot add items to an order with status '${order.status}'`);
   }
@@ -151,7 +156,9 @@ const addItemsToOrder = async (orderId, { items }, userId, branchId) => {
   }
 
   const populated = await populateAndReturn(orderId, branchId);
-  await billingService.syncUnpaidBillForOrderId(orderId, userId, branchId, populated);
+  await billingService.syncUnpaidBillForOrderId(orderId, userId, branchId, populated, {
+    includePaid: isAdmin && order.status === 'completed',
+  });
   invalidateSummaryCache(branchId);
   emitToBranch(branchId, 'order:updated', { orderId, changes: populated });
   return populated;
@@ -163,36 +170,42 @@ const findOrderItemOrThrow = (order, itemId) => {
   return item;
 };
 
-const updateOrderItemQuantity = async (orderId, itemId, { quantity }, userId, branchId) => {
+const updateOrderItemQuantity = async (orderId, itemId, { quantity }, userId, branchId, userRole = '') => {
   const order = await orderRepo.findById(orderId, branchId);
   if (!order) throw new NotFoundError('Order');
 
+  const isAdmin = isAdminRole(userRole);
   const item = findOrderItemOrThrow(order, itemId);
-  if (item.status !== 'pending') {
+  if (!isAdmin && item.status !== 'pending') {
     throw new ConflictError('Cannot update quantity of an item that has already been accepted');
   }
 
   await orderRepo.updateEmbeddedItem(orderId, itemId, { 'items.$.quantity': quantity, updatedBy: userId }, branchId);
 
   const populated = await populateAndReturn(orderId, branchId);
-  await billingService.syncUnpaidBillForOrderId(orderId, userId, branchId, populated);
+  await billingService.syncUnpaidBillForOrderId(orderId, userId, branchId, populated, {
+    includePaid: isAdmin && order.status === 'completed',
+  });
   emitToBranch(branchId, 'order:updated', { orderId, changes: populated });
   return populated;
 };
 
-const cancelOrderItem = async (orderId, itemId, userId, branchId) => {
+const cancelOrderItem = async (orderId, itemId, userId, branchId, userRole = '') => {
   const order = await orderRepo.findById(orderId, branchId);
   if (!order) throw new NotFoundError('Order');
 
+  const isAdmin = isAdminRole(userRole);
   const item = findOrderItemOrThrow(order, itemId);
-  if (item.status !== 'pending') {
+  if (!isAdmin && item.status !== 'pending') {
     throw new ConflictError('Can only cancel items with status pending');
   }
 
   await orderRepo.updateEmbeddedItem(orderId, itemId, { 'items.$.status': 'cancelled', updatedBy: userId }, branchId);
 
   const populated = await populateAndReturn(orderId, branchId);
-  await billingService.syncUnpaidBillForOrderId(orderId, userId, branchId, populated);
+  await billingService.syncUnpaidBillForOrderId(orderId, userId, branchId, populated, {
+    includePaid: isAdmin && order.status === 'completed',
+  });
   emitToBranch(branchId, 'order:item_cancelled', { orderId, itemId, status: 'cancelled' });
   emitToBranch(branchId, 'order:updated', { orderId, changes: populated });
 

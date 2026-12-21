@@ -534,7 +534,8 @@ export class ThermalPrinterService {
             if (x < width) {
               const idx = (srcY * width + x) * 4;
               const lum = 0.299 * imgData[idx] + 0.587 * imgData[idx + 1] + 0.114 * imgData[idx + 2];
-              if (lum < 180 && imgData[idx + 3] > 128) {
+              // Keep threshold crisp (130) so anti-aliased strokes don't spread/bleed on thermal paper
+              if (lum < 130 && imgData[idx + 3] > 128) {
                 byte |= 0x80 >> bit;
               }
             }
@@ -592,8 +593,9 @@ export class ThermalPrinterService {
     const isParcel = bill.orderType === 'parcel' || !bill.tableId;
     const { isPaid, modeText, receivedTotal } = getBillPaymentDetails(bill);
     const tableNum = bill.tableId?.tableNumber || '-';
-    const items = Array.isArray(bill.items) ? bill.items : [];
+    const items = this.mergeBillItems(Array.isArray(bill.items) ? bill.items : []);
     const totalQty = getBillTotalQuantity(bill);
+    const billNo = this.getBillNumber(bill);
     const createdOn = formatReceiptTimestamp(bill.createdAt);
     const cur = (settings.currencySymbol || '').trim();
     const curPrefix = cur ? `${cur} ` : '';
@@ -602,21 +604,24 @@ export class ThermalPrinterService {
     const cgst = totalGst > 0 ? totalGst / 2 : 0;
     const sgst = totalGst > 0 ? totalGst - cgst : 0;
     const discount = Number(bill.discountAmount) || 0;
+    const displayGst = (settings.gstNumber || branch?.gstNumber || '').trim();
+    const displayFoodLicense = (settings.foodLicenseNumber || '').trim();
+    const displayPhone = (settings.phoneNumber || branch?.phone || '').trim();
 
-    // Scaled font sizes tuned for 203 DPI thermal clarity
-    const titleSize = is58 ? 27 : 34;
-    const metaSize = is58 ? 19 : 23;
-    const itemSize = is58 ? 19 : 23;
-    const totalSize = is58 ? 30 : 36;
-    const footerSize = is58 ? 19 : 22;
-    const logoSize = is58 ? 132 : 164;
+    // Scaled font sizes tuned for 203 DPI thermal clarity (lighter weight prevents ink spread)
+    const titleSize = is58 ? 25 : 32;
+    const metaSize = is58 ? 18 : 22;
+    const itemSize = is58 ? 18 : 22;
+    const totalSize = is58 ? 27 : 34;
+    const footerSize = is58 ? 18 : 21;
+    const logoSize = is58 ? 220 : 280;
 
     return this.renderReceiptCanvas(paper, (ctx, width, padX, innerW, measureOnly) => {
-      let y = is58 ? 8 : 12;
+      let y = is58 ? 6 : 10;
       const centerX = width / 2;
       const rightX = padX + innerW;
 
-      const drawRule = (gapTop = 6, gapBottom = 8, lineWidth = 2) => {
+      const drawRule = (gapTop = 6, gapBottom = 8, lineWidth = 1) => {
         y += gapTop;
         if (!measureOnly) {
           ctx.fillStyle = '#000000';
@@ -628,7 +633,7 @@ export class ThermalPrinterService {
       const drawCenteredWrapped = (text: string, font: string, size: number, extraGap = 3) => {
         ctx.font = font;
         ctx.textAlign = 'center';
-        const lineH = Math.round(size * 1.28);
+        const lineH = Math.round(size * 1.32);
         const lines = this.wrapCanvasText(ctx, text, innerW - 8);
         for (const line of lines) {
           if (!measureOnly) {
@@ -643,7 +648,7 @@ export class ThermalPrinterService {
       const drawLeftLine = (text: string, font: string, size: number, extraGap = 3) => {
         ctx.font = font;
         ctx.textAlign = 'left';
-        const lineH = Math.round(size * 1.28);
+        const lineH = Math.round(size * 1.32);
         const lines = this.wrapCanvasText(ctx, text, innerW);
         for (const line of lines) {
           if (!measureOnly) {
@@ -655,7 +660,7 @@ export class ThermalPrinterService {
         y += extraGap;
       };
 
-      // Circular logo
+      // Maximised circular logo
       if (this.logoImage) {
         if (!measureOnly) {
           const lx = centerX - logoSize / 2;
@@ -667,30 +672,33 @@ export class ThermalPrinterService {
           ctx.drawImage(this.logoImage, lx, y, logoSize, logoSize);
           ctx.restore();
         }
-        y += logoSize + 8;
+        y += logoSize + 10;
       }
 
       // Header (centered like reference bill)
-      drawCenteredWrapped(restaurantName, `700 ${titleSize}px ${this.rasterFont}`, titleSize, 4);
+      drawCenteredWrapped(restaurantName, `600 ${titleSize}px ${this.rasterFont}`, titleSize, 4);
       if (branch?.address) {
-        drawCenteredWrapped(branch.address, `500 ${metaSize}px ${this.rasterFont}`, metaSize, 2);
+        drawCenteredWrapped(branch.address, `400 ${metaSize}px ${this.rasterFont}`, metaSize, 2);
       }
-      if (branch?.gstNumber) {
-        drawCenteredWrapped(`GST Number:`, `500 ${metaSize}px ${this.rasterFont}`, metaSize, 0);
-        drawCenteredWrapped(branch.gstNumber, `600 ${metaSize}px ${this.rasterFont}`, metaSize, 2);
+      if (displayGst) {
+        drawCenteredWrapped(`GST Number:`, `400 ${metaSize}px ${this.rasterFont}`, metaSize, 0);
+        drawCenteredWrapped(displayGst, `400 ${metaSize}px ${this.rasterFont}`, metaSize, 2);
       }
-      if (branch?.phone) {
-        drawCenteredWrapped(`Phone Number: ${branch.phone}`, `500 ${metaSize}px ${this.rasterFont}`, metaSize, 2);
+      if (displayFoodLicense) {
+        drawCenteredWrapped(`FSSAI No: ${displayFoodLicense}`, `400 ${metaSize}px ${this.rasterFont}`, metaSize, 2);
+      }
+      if (displayPhone) {
+        drawCenteredWrapped(`Phone Number: ${displayPhone}`, `400 ${metaSize}px ${this.rasterFont}`, metaSize, 2);
       }
 
-      drawRule(4, 8, 2);
+      drawRule(5, 8, 1);
 
       // Bill metadata
-      drawLeftLine(`Bill No: ${bill.invoiceNumber || ''}`, `500 ${metaSize}px ${this.rasterFont}`, metaSize, 2);
-      drawLeftLine(`Created On: ${createdOn}`, `500 ${metaSize}px ${this.rasterFont}`, metaSize, 2);
-      drawLeftLine(`Bill To: ${isParcel ? 'Parcel Sale' : `Table ${tableNum}`}`, `500 ${metaSize}px ${this.rasterFont}`, metaSize, 2);
+      drawLeftLine(`Bill No: ${billNo}`, `400 ${metaSize}px ${this.rasterFont}`, metaSize, 2);
+      drawLeftLine(`Created On: ${createdOn}`, `400 ${metaSize}px ${this.rasterFont}`, metaSize, 2);
+      drawLeftLine(`Bill To: ${isParcel ? 'Parcel Sale' : `Table ${tableNum}`}`, `400 ${metaSize}px ${this.rasterFont}`, metaSize, 2);
 
-      drawRule(6, 7, 2);
+      drawRule(6, 7, 1);
 
       // 4-column table layout matching reference receipt
       const nameW = Math.floor(innerW * 0.48);
@@ -698,8 +706,8 @@ export class ThermalPrinterService {
       const rateR = padX + Math.floor(innerW * 0.79);
       const totalR = rightX;
 
-      ctx.font = `700 ${itemSize}px ${this.rasterFont}`;
-      const headerH = Math.round(itemSize * 1.28);
+      ctx.font = `600 ${itemSize}px ${this.rasterFont}`;
+      const headerH = Math.round(itemSize * 1.32);
       if (!measureOnly) {
         ctx.fillStyle = '#000000';
         ctx.textAlign = 'left';
@@ -711,11 +719,11 @@ export class ThermalPrinterService {
       }
       y += headerH;
 
-      drawRule(4, 7, 2);
+      drawRule(4, 7, 1);
 
-      // Item rows
-      ctx.font = `600 ${itemSize}px ${this.rasterFont}`;
-      const itemLineH = Math.round(itemSize * 1.32);
+      // Item rows (normal 400 weight for crisp Devanagari & English readability)
+      ctx.font = `400 ${itemSize}px ${this.rasterFont}`;
+      const itemLineH = Math.round(itemSize * 1.36);
       for (const r of items) {
         const nameLines = this.wrapCanvasText(ctx, String(r.name || ''), nameW);
         const qtyStr = String(r.quantity ?? '');
@@ -737,19 +745,19 @@ export class ThermalPrinterService {
         y += nameLines.length * itemLineH + 4;
       }
 
-      drawRule(4, 7, 2);
+      drawRule(4, 7, 1);
 
       // Item counts
-      drawLeftLine(`Total Items: ${items.length}`, `500 ${metaSize}px ${this.rasterFont}`, metaSize, 2);
-      drawLeftLine(`Total Quantity: ${totalQty}`, `500 ${metaSize}px ${this.rasterFont}`, metaSize, 2);
+      drawLeftLine(`Total Items: ${items.length}`, `400 ${metaSize}px ${this.rasterFont}`, metaSize, 2);
+      drawLeftLine(`Total Quantity: ${totalQty}`, `400 ${metaSize}px ${this.rasterFont}`, metaSize, 2);
 
-      drawRule(5, 7, 2);
+      drawRule(5, 7, 1);
 
       // Right-aligned summary rows (Sub Total / CGST / SGST / Discount)
       const labelR = totalR - Math.floor(innerW * 0.34);
       const drawSummaryRow = (label: string, value: string, bold = false) => {
-        ctx.font = `${bold ? '700' : '600'} ${metaSize}px ${this.rasterFont}`;
-        const h = Math.round(metaSize * 1.3);
+        ctx.font = `${bold ? '600' : '400'} ${metaSize}px ${this.rasterFont}`;
+        const h = Math.round(metaSize * 1.34);
         if (!measureOnly) {
           ctx.fillStyle = '#000000';
           ctx.textAlign = 'right';
@@ -768,11 +776,11 @@ export class ThermalPrinterService {
         drawSummaryRow('Discount', `-${formatCleanMoney(discount)}`);
       }
 
-      drawRule(5, 8, 2);
+      drawRule(5, 8, 1);
 
-      // Centered bold Total banner
-      ctx.font = `800 ${totalSize}px ${this.rasterFont}`;
-      const totalH = Math.round(totalSize * 1.25);
+      // Centered Total banner
+      ctx.font = `600 ${totalSize}px ${this.rasterFont}`;
+      const totalH = Math.round(totalSize * 1.28);
       if (!measureOnly) {
         ctx.fillStyle = '#000000';
         ctx.textAlign = 'center';
@@ -780,13 +788,13 @@ export class ThermalPrinterService {
       }
       y += totalH;
 
-      drawRule(8, 8, 2);
+      drawRule(8, 8, 1);
 
       // Payment info (if paid)
       if (isPaid) {
         const drawPayRow = (left: string, right: string) => {
-          ctx.font = `600 ${metaSize}px ${this.rasterFont}`;
-          const h = Math.round(metaSize * 1.3);
+          ctx.font = `400 ${metaSize}px ${this.rasterFont}`;
+          const h = Math.round(metaSize * 1.34);
           if (!measureOnly) {
             ctx.fillStyle = '#000000';
             ctx.textAlign = 'left';
@@ -799,13 +807,13 @@ export class ThermalPrinterService {
 
         drawPayRow('Mode of Payment', modeText);
         drawPayRow('Received', `${curPrefix}${formatCleanMoney(receivedTotal)}`);
-        drawRule(5, 8, 2);
+        drawRule(5, 8, 1);
       }
 
       // Footer
       drawCenteredWrapped(
         settings.invoiceFooter || 'Thank You! Visit Again!',
-        `600 ${footerSize}px ${this.rasterFont}`,
+        `400 ${footerSize}px ${this.rasterFont}`,
         footerSize,
         8
       );
@@ -835,7 +843,7 @@ export class ThermalPrinterService {
       const centerX = width / 2;
       const rightX = padX + innerW;
 
-      const drawRule = (gapTop = 6, gapBottom = 8, lineWidth = 2) => {
+      const drawRule = (gapTop = 6, gapBottom = 8, lineWidth = 1) => {
         y += gapTop;
         if (!measureOnly) {
           ctx.fillStyle = '#000000';
@@ -847,7 +855,7 @@ export class ThermalPrinterService {
       const drawCenteredWrapped = (text: string, font: string, size: number, extraGap = 3) => {
         ctx.font = font;
         ctx.textAlign = 'center';
-        const lineH = Math.round(size * 1.28);
+        const lineH = Math.round(size * 1.32);
         const lines = this.wrapCanvasText(ctx, text, innerW - 8);
         for (const line of lines) {
           if (!measureOnly) {
@@ -862,7 +870,7 @@ export class ThermalPrinterService {
       const drawLeftLine = (text: string, font: string, size: number, extraGap = 2) => {
         ctx.font = font;
         ctx.textAlign = 'left';
-        const lineH = Math.round(size * 1.28);
+        const lineH = Math.round(size * 1.32);
         const lines = this.wrapCanvasText(ctx, text, innerW);
         for (const line of lines) {
           if (!measureOnly) {
@@ -874,33 +882,33 @@ export class ThermalPrinterService {
         y += extraGap;
       };
 
-      drawCenteredWrapped(restaurant, `700 ${titleSize}px ${this.rasterFont}`, titleSize, 2);
+      drawCenteredWrapped(restaurant, `600 ${titleSize}px ${this.rasterFont}`, titleSize, 2);
       if (branch) {
-        drawCenteredWrapped(branch, `500 ${metaSize}px ${this.rasterFont}`, metaSize, 2);
+        drawCenteredWrapped(branch, `400 ${metaSize}px ${this.rasterFont}`, metaSize, 2);
       }
       drawCenteredWrapped(
         payload.isSupplementary ? 'SUPPLEMENTARY KOT' : 'KITCHEN ORDER TICKET',
-        `700 ${metaSize}px ${this.rasterFont}`,
+        `600 ${metaSize}px ${this.rasterFont}`,
         metaSize,
         4
       );
       drawCenteredWrapped(
         isParcel ? 'PARCEL / TAKEAWAY' : `TABLE: ${tableNum}`,
-        `800 ${titleSize - 2}px ${this.rasterFont}`,
+        `600 ${titleSize - 2}px ${this.rasterFont}`,
         titleSize - 2,
         2
       );
 
-      drawRule(4, 7, 2);
+      drawRule(4, 7, 1);
 
-      drawLeftLine(`Order: ${order.orderNumber || ''}`, `500 ${metaSize}px ${this.rasterFont}`, metaSize);
-      drawLeftLine(`Waiter: ${waiter}`, `500 ${metaSize}px ${this.rasterFont}`, metaSize);
-      drawLeftLine(`Time: ${formatReceiptTimestamp(new Date())}`, `500 ${metaSize}px ${this.rasterFont}`, metaSize);
+      drawLeftLine(`Order: ${order.orderNumber || ''}`, `400 ${metaSize}px ${this.rasterFont}`, metaSize);
+      drawLeftLine(`Waiter: ${waiter}`, `400 ${metaSize}px ${this.rasterFont}`, metaSize);
+      drawLeftLine(`Time: ${formatReceiptTimestamp(new Date())}`, `400 ${metaSize}px ${this.rasterFont}`, metaSize);
 
-      drawRule(5, 7, 2);
+      drawRule(5, 7, 1);
 
       const nameW = innerW - Math.floor(innerW * 0.18);
-      ctx.font = `700 ${metaSize}px ${this.rasterFont}`;
+      ctx.font = `600 ${metaSize}px ${this.rasterFont}`;
       if (!measureOnly) {
         ctx.fillStyle = '#000000';
         ctx.textAlign = 'left';
@@ -908,14 +916,14 @@ export class ThermalPrinterService {
         ctx.textAlign = 'right';
         ctx.fillText('Qty', rightX, y);
       }
-      y += Math.round(metaSize * 1.28);
+      y += Math.round(metaSize * 1.32);
 
-      drawRule(4, 7, 2);
+      drawRule(4, 7, 1);
 
-      const itemLineH = Math.round(itemSize * 1.32);
-      const noteLineH = Math.round(noteSize * 1.28);
+      const itemLineH = Math.round(itemSize * 1.36);
+      const noteLineH = Math.round(noteSize * 1.32);
       for (const item of items) {
-        ctx.font = `700 ${itemSize}px ${this.rasterFont}`;
+        ctx.font = `400 ${itemSize}px ${this.rasterFont}`;
         const nameLines = this.wrapCanvasText(ctx, item.name, nameW);
         if (!measureOnly) {
           ctx.fillStyle = '#000000';
@@ -929,7 +937,7 @@ export class ThermalPrinterService {
         y += nameLines.length * itemLineH;
 
         if (item.specialInstructions) {
-          ctx.font = `600 ${noteSize}px ${this.rasterFont}`;
+          ctx.font = `400 ${noteSize}px ${this.rasterFont}`;
           const noteLines = this.wrapCanvasText(ctx, `* ${item.specialInstructions}`, innerW - 10);
           for (const nl of noteLines) {
             if (!measureOnly) {
@@ -943,8 +951,8 @@ export class ThermalPrinterService {
         y += 6;
       }
 
-      drawRule(3, 7, 2);
-      drawCenteredWrapped(`Total Items: ${totalQty}`, `700 ${metaSize}px ${this.rasterFont}`, metaSize, 8);
+      drawRule(3, 7, 1);
+      drawCenteredWrapped(`Total Items: ${totalQty}`, `600 ${metaSize}px ${this.rasterFont}`, metaSize, 8);
       return y + 10;
     });
   }
@@ -1067,6 +1075,42 @@ export class ThermalPrinterService {
     return textBytes;
   }
 
+  private mergeBillItems(rawItems: any[]): any[] {
+    const mergedMap = new Map<string, any>();
+    for (const r of rawItems) {
+      if (!r) continue;
+      const unitPrice = Number(r.unitPrice) || 0;
+      const gstRate = Number(r.gstRate) || 0;
+      const quantity = Number(r.quantity) || 0;
+      const idKey = r.menuItemId?._id?.toString?.() || r.menuItemId?.toString?.() || '';
+      const name = String(r.name || 'Item');
+      const key = `${idKey || name.trim().toLowerCase()}|${unitPrice}|${gstRate}`;
+      if (mergedMap.has(key)) {
+        const existing = mergedMap.get(key);
+        existing.quantity += quantity;
+        existing.lineTotal = unitPrice * existing.quantity;
+        existing.gstAmount = existing.lineTotal * gstRate;
+      } else {
+        const lineTotal = Number(r.lineTotal);
+        const safeLineTotal = Number.isFinite(lineTotal) ? lineTotal : unitPrice * quantity;
+        mergedMap.set(key, {
+          ...r,
+          name,
+          quantity,
+          unitPrice,
+          gstRate,
+          lineTotal: safeLineTotal,
+          gstAmount: Number.isFinite(Number(r.gstAmount)) ? Number(r.gstAmount) : safeLineTotal * gstRate,
+        });
+      }
+    }
+    return Array.from(mergedMap.values());
+  }
+
+  private getBillNumber(bill: any): string {
+    return String(bill?.orderId?.orderNumber || bill?.orderNumber || bill?.invoiceNumber || '');
+  }
+
   private resolveBillBranch(bill: any): any {
     if (bill?.branchId && typeof bill.branchId === 'object' && bill.branchId.name) {
       return bill.branchId;
@@ -1098,8 +1142,9 @@ export class ThermalPrinterService {
     const isParcel = bill.orderType === 'parcel' || !bill.tableId;
     const { isPaid, modeText, receivedTotal } = getBillPaymentDetails(bill);
     const tableNum = bill.tableId?.tableNumber || '-';
-    const items = Array.isArray(bill.items) ? bill.items : [];
+    const items = this.mergeBillItems(Array.isArray(bill.items) ? bill.items : []);
     const totalQty = getBillTotalQuantity(bill);
+    const billNo = this.getBillNumber(bill);
     const createdOn = formatReceiptTimestamp(bill.createdAt);
 
     const cmds: Array<number | string> = [
@@ -1111,13 +1156,17 @@ export class ThermalPrinterService {
     ];
 
     if (branch?.address) cmds.push(`${branch.address}\n`);
-    if (branch?.gstNumber) cmds.push(`GST Number: ${branch.gstNumber}\n`);
-    if (branch?.phone) cmds.push(`Phone Number: ${branch.phone}\n`);
+    const fallbackGst = (settings.gstNumber || branch?.gstNumber || '').trim();
+    const fallbackFoodLicense = (settings.foodLicenseNumber || '').trim();
+    const fallbackPhone = (settings.phoneNumber || branch?.phone || '').trim();
+    if (fallbackGst) cmds.push(`GST Number: ${fallbackGst}\n`);
+    if (fallbackFoodLicense) cmds.push(`FSSAI No: ${fallbackFoodLicense}\n`);
+    if (fallbackPhone) cmds.push(`Phone Number: ${fallbackPhone}\n`);
 
     cmds.push(
       0x1b, 0x61, 0x00,
       dash,
-      `Bill No: ${bill.invoiceNumber || ''}\n`,
+      `Bill No: ${billNo}\n`,
       `Created On: ${createdOn}\n`,
       `Bill To: ${isParcel ? 'Parcel Sale' : `Table ${tableNum}`}\n`,
       dash,
@@ -1274,8 +1323,9 @@ export class ThermalPrinterService {
     const tableNum = bill.tableId?.tableNumber || '-';
     const widthMm = paper === '58mm' ? '54mm' : '74mm';
     const logoSrc = this.logoPrintDataUrl || (typeof document !== 'undefined' ? new URL(this.logoUrl, document.baseURI).href : this.logoUrl);
-    const items = Array.isArray(bill.items) ? bill.items : [];
+    const items = this.mergeBillItems(Array.isArray(bill.items) ? bill.items : []);
     const totalQty = getBillTotalQuantity(bill);
+    const billNo = this.getBillNumber(bill);
     const createdOn = formatReceiptTimestamp(bill.createdAt);
 
     const rowsHtml = items
@@ -1296,7 +1346,7 @@ export class ThermalPrinterService {
 <html>
 <head>
   <meta charset="utf-8">
-  <title>Bill - ${this.escapeHtml(bill.invoiceNumber || '')}</title>
+  <title>Bill - ${this.escapeHtml(billNo)}</title>
   <style>
     @page { margin: 4mm; }
     * { box-sizing: border-box; }
@@ -1311,8 +1361,8 @@ export class ThermalPrinterService {
     .center { text-align: center; }
     .logo {
       display: block;
-      width: 68px;
-      height: 68px;
+      width: 96px;
+      height: 96px;
       margin: 0 auto 8px;
       border-radius: 50%;
       object-fit: cover;
@@ -1374,14 +1424,15 @@ export class ThermalPrinterService {
     <img class="logo" src="${this.escapeHtml(logoSrc)}" alt="Logo">
     <div class="title">${this.escapeHtml(settings.restaurantName || 'Restaurant POS')}</div>
     ${branch?.address ? `<div class="branch-line">${this.escapeHtml(branch.address)}</div>` : ''}
-    ${branch?.gstNumber ? `<div class="branch-line">GST Number:<br>${this.escapeHtml(branch.gstNumber)}</div>` : ''}
-    ${branch?.phone ? `<div class="branch-line">Phone Number: ${this.escapeHtml(branch.phone)}</div>` : ''}
+    ${(settings.gstNumber || branch?.gstNumber) ? `<div class="branch-line">GST Number:<br>${this.escapeHtml(settings.gstNumber || branch?.gstNumber)}</div>` : ''}
+    ${settings.foodLicenseNumber ? `<div class="branch-line">FSSAI No: ${this.escapeHtml(settings.foodLicenseNumber)}</div>` : ''}
+    ${(settings.phoneNumber || branch?.phone) ? `<div class="branch-line">Phone Number: ${this.escapeHtml(settings.phoneNumber || branch?.phone)}</div>` : ''}
   </div>
 
   <div class="rule"></div>
 
   <div class="meta">
-    <div>Bill No: ${this.escapeHtml(bill.invoiceNumber || '')}</div>
+    <div>Bill No: ${this.escapeHtml(billNo)}</div>
     <div>Created On: ${this.escapeHtml(createdOn)}</div>
     <div>Bill To: ${isParcel ? 'Parcel Sale' : this.escapeHtml(`Table ${tableNum}`)}</div>
   </div>

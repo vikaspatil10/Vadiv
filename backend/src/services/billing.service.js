@@ -28,26 +28,41 @@ const getMaxDiscountPct = async (branchId) => {
 };
 
 /**
- * Compute bill line items, subtotal, GST breakdown, discount, and grand total from active order items.
+ * Compute bill line items (merging duplicate menu items by summing quantity),
+ * subtotal, GST breakdown, discount, and grand total from active order items.
  */
 const buildBillFinancials = (activeItems, discountType = 'none', discountValue = 0, maxDiscountPct = 50) => {
-  const items = activeItems.map((item) => {
+  const mergedMap = new Map();
+
+  for (const item of activeItems) {
     const snap = item.menuItemSnapshot || {};
     const unitPrice = Number(snap.price) || 0;
     const gstRate = Number(snap.gstRate) || 0;
     const quantity = Number(item.quantity) || 0;
-    const lineTotal = unitPrice * quantity;
-    const gstAmount = lineTotal * gstRate;
-    return {
-      menuItemId: item.menuItemId,
-      name: snap.name || 'Item',
-      quantity,
-      unitPrice,
-      gstRate,
-      lineTotal,
-      gstAmount,
-    };
-  });
+    const idKey = item.menuItemId?._id?.toString?.() || item.menuItemId?.toString?.() || '';
+    const name = snap.name || 'Item';
+    const mergeKey = `${idKey || name.trim().toLowerCase()}|${unitPrice}|${gstRate}`;
+
+    if (mergedMap.has(mergeKey)) {
+      const existing = mergedMap.get(mergeKey);
+      existing.quantity += quantity;
+      existing.lineTotal = existing.unitPrice * existing.quantity;
+      existing.gstAmount = existing.lineTotal * existing.gstRate;
+    } else {
+      const lineTotal = unitPrice * quantity;
+      mergedMap.set(mergeKey, {
+        menuItemId: item.menuItemId,
+        name,
+        quantity,
+        unitPrice,
+        gstRate,
+        lineTotal,
+        gstAmount: lineTotal * gstRate,
+      });
+    }
+  }
+
+  const items = Array.from(mergedMap.values());
 
   const subtotal = items.reduce((s, i) => s + i.lineTotal, 0);
   const totalGst = items.reduce((s, i) => s + i.gstAmount, 0);
@@ -89,10 +104,13 @@ const serializeBillItemsSignature = (items = []) =>
   );
 
 /**
- * Keep an existing unpaid bill synchronized when items on its parent order change.
+ * Keep an existing bill synchronized when items on its parent order change.
+ * Set includePaid = true when an admin edits a completed/paid order.
  */
-const syncUnpaidBill = async (bill, order = null, updatedBy = null, branchId = null) => {
-  if (!bill || bill.status !== 'unpaid') return bill;
+const syncUnpaidBill = async (bill, order = null, updatedBy = null, branchId = null, options = {}) => {
+  const { includePaid = false } = options;
+  if (!bill || bill.status === 'cancelled') return bill;
+  if (!includePaid && bill.status !== 'unpaid') return bill;
 
   const effectiveBranchId =
     branchId || bill.branchId?._id?.toString?.() || bill.branchId?.toString?.() || bill.branchId;
@@ -139,10 +157,12 @@ const syncUnpaidBill = async (bill, order = null, updatedBy = null, branchId = n
   return billRepo.findById(bill._id, effectiveBranchId);
 };
 
-const syncUnpaidBillForOrderId = async (orderId, updatedBy, branchId, order = null) => {
+const syncUnpaidBillForOrderId = async (orderId, updatedBy, branchId, order = null, options = {}) => {
+  const { includePaid = false } = options;
   const existing = await billRepo.findByOrderId(orderId, branchId);
-  if (!existing || existing.status !== 'unpaid') return null;
-  return syncUnpaidBill(existing, order, updatedBy, branchId);
+  if (!existing || existing.status === 'cancelled') return null;
+  if (!includePaid && existing.status !== 'unpaid') return null;
+  return syncUnpaidBill(existing, order, updatedBy, branchId, options);
 };
 
 const generateBill = async ({ orderId, discountType = 'none', discountValue = 0 }, createdBy, branchId, branchCode = '') => {

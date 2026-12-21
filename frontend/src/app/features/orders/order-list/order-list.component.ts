@@ -160,8 +160,13 @@ export class OrderListComponent implements OnInit {
     return ACTIVE_STATUSES.includes(order.status);
   }
 
+  canEditOrder(order: any): boolean {
+    if (this.isActiveOrder(order)) return true;
+    return order.status === 'completed' && ['admin', 'super_admin'].includes(this.role());
+  }
+
   openOrder(order: any): void {
-    if (!this.isActiveOrder(order)) return;
+    if (!this.canEditOrder(order)) return;
     this.router.navigate(['/orders/new'], { queryParams: { orderId: order._id } });
   }
 

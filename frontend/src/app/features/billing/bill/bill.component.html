@@ -8,19 +8,21 @@
           @if (b.branchId?.address) {
             <div class="invoice-branch-meta">{{ b.branchId.address }}</div>
           }
-          @if (b.branchId?.gstNumber) {
-            <div class="invoice-branch-meta">GST Number: {{ b.branchId.gstNumber }}</div>
+          @if (branchGstNumber()) {
+            <div class="invoice-branch-meta">GST Number: {{ branchGstNumber() }}</div>
           }
-          @if (b.branchId?.phone) {
-            <div class="invoice-branch-meta">Phone Number: {{ b.branchId.phone }}</div>
+          @if (branchFoodLicense()) {
+            <div class="invoice-branch-meta">FSSAI / Food Lic: {{ branchFoodLicense() }}</div>
+          }
+          @if (branchPhone()) {
+            <div class="invoice-branch-meta">Phone Number: {{ branchPhone() }}</div>
           }
           <p>Tax Invoice</p>
         </header>
         <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;margin-bottom:12px">
           <div>
-            <div style="font-size:17px;font-weight:700;margin-bottom:2px">Invoice {{ b.invoiceNumber }}</div>
+            <div style="font-size:17px;font-weight:700;margin-bottom:2px">Bill No: {{ b.orderId?.orderNumber || b.invoiceNumber }}</div>
             <div style="font-size:13px;color:#666">
-              Order {{ b.orderId?.orderNumber }} ·
               {{ (b.orderType === 'parcel' || !b.tableId) ? 'PARCEL (Takeaway)' : ('Table ' + b.tableId?.tableNumber) }}
             </div>
           </div>

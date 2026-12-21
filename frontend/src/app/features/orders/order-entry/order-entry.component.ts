@@ -86,6 +86,7 @@ export class OrderEntryComponent implements OnInit {
   readonly updatingItemId = signal<string | null>(null);
   readonly mobileView = signal<'menu' | 'cart'>('menu');
   readonly canBill = computed(() => ['counter_staff', 'admin', 'super_admin'].includes(this.authService.currentUser()?.role || ''));
+  readonly isAdmin = computed(() => ['admin', 'super_admin'].includes(this.authService.currentUser()?.role || ''));
 
   readonly foodTypeOptions = [
     { label: 'All Types', value: '', dot: '' },
@@ -115,6 +116,38 @@ export class OrderEntryComponent implements OnInit {
       if (food && i.foodType !== food) return false;
       return matchesMenuSearch(i, q);
     });
+  });
+
+  readonly groupedMenuItems = computed<Array<{ id: string; name: string; items: any[] }>>(() => {
+    const items = this.filteredItems();
+    const cats = this.categories();
+    const map = new Map<string, { id: string; name: string; items: any[] }>();
+
+    for (const c of cats) {
+      map.set(c._id, { id: c._id, name: c.name, items: [] });
+    }
+
+    const others: any[] = [];
+    for (const item of items) {
+      const catId = item.categoryId?._id || item.categoryId;
+      if (catId && map.has(catId)) {
+        map.get(catId)!.items.push(item);
+      } else if (catId) {
+        const catName = item.categoryId?.name || 'Other';
+        if (!map.has(catId)) {
+          map.set(catId, { id: catId, name: catName, items: [] });
+        }
+        map.get(catId)!.items.push(item);
+      } else {
+        others.push(item);
+      }
+    }
+
+    const groups = Array.from(map.values()).filter(g => g.items.length > 0);
+    if (others.length > 0) {
+      groups.push({ id: '__other__', name: 'Other', items: others });
+    }
+    return groups;
   });
 
   readonly activeOrderItems = computed(() => {

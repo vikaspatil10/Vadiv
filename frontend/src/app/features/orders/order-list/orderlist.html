@@ -64,7 +64,7 @@
     <div class="order-grid">
       @for (order of filteredOrders(); track order._id) {
         <p-card
-          styleClass="order-card {{ isActiveOrder(order) ? 'clickable-card' : '' }}"
+          styleClass="order-card {{ canEditOrder(order) ? 'clickable-card' : '' }}"
           [style]="{ 'border-top': '5px solid ' + statusColor(order.status), 'background-color': statusCardBg(order.status) }"
           (click)="openOrder(order)">
 
@@ -96,8 +96,9 @@
           </div>
 
           <div class="order-actions">
-            @if (isActiveOrder(order)) {
-              <p-button label="Add Items" icon="pi pi-plus-circle" size="small" [outlined]="true"
+            @if (canEditOrder(order)) {
+              <p-button [label]="isActiveOrder(order) ? 'Add Items' : 'Edit Order'"
+                [icon]="isActiveOrder(order) ? 'pi pi-plus-circle' : 'pi pi-pencil'" size="small" [outlined]="true"
                 (onClick)="openOrder(order); $event.stopPropagation()" />
             }
 

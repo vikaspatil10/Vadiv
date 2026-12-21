@@ -9,12 +9,15 @@ const authenticate = require('../middlewares/authenticate');
 const auditLog = require('./auditLog.service');
 const { NotFoundError, ConflictError, ValidationError } = require('../utils/errors');
 
-const DEFAULT_BRANCH_SETTINGS = (branchName) => [
+const DEFAULT_BRANCH_SETTINGS = (branchName, branchPhone = '', branchGst = '') => [
   { key: 'restaurantName', value: branchName, description: 'Restaurant / Branch display name' },
   { key: 'currencySymbol', value: '₹', description: 'Currency symbol' },
   { key: 'maxDiscountPercentage', value: 20, description: 'Maximum discount percentage allowed on bills' },
   { key: 'gstSlabs', value: [0, 0.05, 0.12, 0.18], description: 'Available GST rate slabs' },
   { key: 'invoiceFooter', value: 'Thank you for dining with us! Visit again.', description: 'Invoice footer text' },
+  { key: 'phoneNumber', value: branchPhone || '', description: 'Branch mobile/phone number printed on bills' },
+  { key: 'gstNumber', value: branchGst || '', description: 'Branch GST number printed on bills' },
+  { key: 'foodLicenseNumber', value: '', description: 'Branch FSSAI / Food License number printed on bills' },
 ];
 
 const DEFAULT_BRANCH_CATEGORIES = [
@@ -83,7 +86,7 @@ const createBranch = async (data, createdBy) => {
 
   // Seed default branch settings and starter menu categories
   await Promise.all([
-    ...DEFAULT_BRANCH_SETTINGS(name).map((s) =>
+    ...DEFAULT_BRANCH_SETTINGS(name, phone, gstNumber).map((s) =>
       settingRepo.upsert(branch._id, s.key, s.value, createdBy, s.description)
     ),
     ...DEFAULT_BRANCH_CATEGORIES.map((c) =>

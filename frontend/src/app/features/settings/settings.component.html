@@ -43,13 +43,27 @@
         <i class="pi pi-wallet"></i> Billing &amp; Tax
       </div>
       <form [formGroup]="billingForm" (ngSubmit)="saveDiscount()">
-        <div class="discount-row">
-          <div class="p-field discount-field">
+        <div class="billing-grid">
+          <div class="p-field">
+            <label class="p-field-label" for="branchPhoneNumber">Mobile Number (on bill)</label>
+            <input id="branchPhoneNumber" pInputText pSize="small" type="tel" formControlName="phoneNumber" placeholder="e.g. 9890340011" class="p-input-full" />
+          </div>
+          <div class="p-field">
+            <label class="p-field-label" for="branchGstNumber">GST Number (on bill)</label>
+            <input id="branchGstNumber" pInputText pSize="small" formControlName="gstNumber" placeholder="e.g. 27AAYFV0549D1ZR" class="p-input-full" />
+          </div>
+          <div class="p-field">
+            <label class="p-field-label" for="branchFoodLicense">Food License / FSSAI No. (on bill)</label>
+            <input id="branchFoodLicense" pInputText pSize="small" formControlName="foodLicenseNumber" placeholder="e.g. 21524123000123" class="p-input-full" />
+          </div>
+          <div class="p-field">
             <label class="p-field-label" for="maxDiscountPct">Max Discount Allowed (%)</label>
             <input id="maxDiscountPct" pInputText pSize="small" type="number" formControlName="maxDiscountPercentage" min="0" max="100" class="p-input-full" />
           </div>
+        </div>
+        <div style="display:flex;gap:8px;margin-top:4px;margin-bottom:14px">
           <p-button
-            [label]="savingDiscount() ? 'Saving…' : 'Save'"
+            [label]="savingDiscount() ? 'Saving…' : 'Save Billing Options'"
             icon="pi pi-save"
             size="small"
             [loading]="savingDiscount()"

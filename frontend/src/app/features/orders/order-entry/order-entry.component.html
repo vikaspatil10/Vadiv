@@ -166,41 +166,51 @@
           </div> -->
         </div>
 
-        <div class="menu-grid">
+        <div class="menu-sections">
           @if (loadingMenu() && allItems().length === 0) {
-            <app-loading-spinner style="grid-column:1/-1"></app-loading-spinner>
-          }
-          @for (item of filteredItems(); track item._id) {
-            <div class="item-card"
-              [class.unavailable]="!item.available"
-              [class.in-cart]="getCartQty(item._id) > 0"
-              (click)="addToCart(item)">
-              <div class="item-top-row">
-                <div style="display:flex;align-items:center">
-                  <span class="food-dot" [class.veg]="item.foodType==='veg'" [class.non-veg]="item.foodType==='non-veg'" [class.vegan]="item.foodType==='vegan'"></span>
-                  <span class="food-type-text">{{ item.foodType }}</span>
-                </div>
-                @if (getCartQty(item._id) > 0) {
-                  <span class="card-qty-badge">{{ getCartQty(item._id) }}×</span>
-                }
-              </div>
-              <div class="item-name">{{ item.name }}</div>
-              <div class="item-bottom-row">
-                <div class="item-price">₹{{ item.price }}</div>
-                @if (getCartQty(item._id) > 0) {
-                  <div class="card-stepper" (click)="$event.stopPropagation()">
-                    <button type="button" class="mini-step-btn" aria-label="Decrease quantity" (click)="decMenu(item, $event)">−</button>
-                    <button type="button" class="mini-step-btn" aria-label="Increase quantity" (click)="incMenu(item, $event)">+</button>
-                  </div>
-                }
-              </div>
-            </div>
-          }
-          @if (!loadingMenu() && filteredItems().length === 0) {
-            <div style="grid-column:1/-1;text-align:center;padding:40px;color:#999">
+            <app-loading-spinner></app-loading-spinner>
+          } @else if (filteredItems().length === 0) {
+            <div style="text-align:center;padding:40px;color:#999">
               <i class="pi pi-search" style="font-size:28px"></i>
               <p>No items found</p>
             </div>
+          } @else {
+            @for (group of groupedMenuItems(); track group.id) {
+              <div class="menu-category-group">
+                <div class="menu-category-header">
+                  <span class="menu-cat-title">{{ group.name }}</span>
+                  <span class="menu-cat-count">{{ group.items.length }}</span>
+                </div>
+                <div class="menu-grid">
+                  @for (item of group.items; track item._id) {
+                    <div class="item-card"
+                      [class.unavailable]="!item.available"
+                      [class.in-cart]="getCartQty(item._id) > 0"
+                      (click)="addToCart(item)">
+                      <div class="item-top-row">
+                        <div style="display:flex;align-items:center">
+                          <span class="food-dot" [class.veg]="item.foodType==='veg'" [class.non-veg]="item.foodType==='non-veg'" [class.vegan]="item.foodType==='vegan'"></span>
+                          <span class="food-type-text">{{ item.foodType }}</span>
+                        </div>
+                        @if (getCartQty(item._id) > 0) {
+                          <span class="card-qty-badge">{{ getCartQty(item._id) }}×</span>
+                        }
+                      </div>
+                      <div class="item-name">{{ item.name }}</div>
+                      <div class="item-bottom-row">
+                        <div class="item-price">₹{{ item.price }}</div>
+                        @if (getCartQty(item._id) > 0) {
+                          <div class="card-stepper" (click)="$event.stopPropagation()">
+                            <button type="button" class="mini-step-btn" aria-label="Decrease quantity" (click)="decMenu(item, $event)">−</button>
+                            <button type="button" class="mini-step-btn" aria-label="Increase quantity" (click)="incMenu(item, $event)">+</button>
+                          </div>
+                        }
+                      </div>
+                    </div>
+                  }
+                </div>
+              </div>
+            }
           }
         </div>
 
@@ -265,7 +275,7 @@
                     }
                   </div>
                 </div>
-                @if (item.status === 'pending') {
+                @if (item.status === 'pending' || isAdmin()) {
                   <div class="qty-ctrl">
                     <button class="qty-btn" [disabled]="updatingItemId() === item._id" (click)="decExisting(item)">−</button>
                     <span class="qty-num">{{ item.quantity }}</span>

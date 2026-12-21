@@ -27,6 +27,13 @@
   margin-bottom: 14px;
 }
 
+.billing-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
 .discount-row {
   display: flex;
   gap: 12px;
@@ -48,6 +55,13 @@
   padding: 4px 12px;
   border-radius: 16px;
   font-size: 13px;
+}
+
+@media (max-width: 640px) {
+  .billing-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
 }
 
 @media (max-width: 520px) {

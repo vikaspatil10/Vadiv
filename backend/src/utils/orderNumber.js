@@ -2,16 +2,14 @@
 const Counter = require('../models/Counter');
 
 /**
- * Generate a unique order number in the format ORD-<CODE>-YYYYMMDD-NNN (or ORD-YYYYMMDD-NNN).
- * Uses an atomic MongoDB counter scoped per branch to ensure uniqueness.
+ * Generate a unique incremental order number in the format ORD-<CODE>-NNNN (or ORD-NNNN).
+ * Uses an atomic MongoDB counter scoped per branch to ensure uniqueness without a date segment.
  * @param {string} [branchId]
  * @param {string} [branchCode]
  * @returns {Promise<string>}
  */
 const generateOrderNumber = async (branchId = 'default', branchCode = '') => {
-  const now = new Date();
-  const dateStr = now.toISOString().slice(0, 10).replace(/-/g, '');
-  const counterId = `order-${branchId}-${dateStr}`;
+  const counterId = `order-${branchId}`;
 
   const counter = await Counter.findByIdAndUpdate(
     counterId,
@@ -19,9 +17,9 @@ const generateOrderNumber = async (branchId = 'default', branchCode = '') => {
     { new: true, upsert: true }
   );
 
-  const seq = String(counter.seq).padStart(3, '0');
+  const seq = String(counter.seq).padStart(4, '0');
   const prefix = branchCode ? `ORD-${String(branchCode).toUpperCase()}` : 'ORD';
-  return `${prefix}-${dateStr}-${seq}`;
+  return `${prefix}-${seq}`;
 };
 
 module.exports = { generateOrderNumber };

@@ -29,9 +29,8 @@
         </header>
         <div class="bill-header-meta">
           <div style="min-width:0">
-            <div class="invoice-num">{{ b.invoiceNumber }}</div>
+            <div class="invoice-num">Bill No: {{ b.orderId?.orderNumber || b.invoiceNumber }}</div>
             <div class="bill-meta-sub">
-              Order: {{ b.orderId?.orderNumber }} ·
               @if (b.orderType === 'parcel' || !b.tableId) {
                 <strong>PARCEL (Takeaway)</strong>
               } @else {

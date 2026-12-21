@@ -24,17 +24,17 @@ const updateOrderStatusHandler = asyncHandler(async (req, res) => {
 });
 
 const addItemsHandler = asyncHandler(async (req, res) => {
-  const order = await orderService.addItemsToOrder(req.params.id, req.body, req.user.id, req.branchId);
+  const order = await orderService.addItemsToOrder(req.params.id, req.body, req.user.id, req.branchId, req.user.role);
   return successResponse(res, order, 'Items added to order');
 });
 
 const updateItemHandler = asyncHandler(async (req, res) => {
-  const order = await orderService.updateOrderItemQuantity(req.params.id, req.params.itemId, req.body, req.user.id, req.branchId);
+  const order = await orderService.updateOrderItemQuantity(req.params.id, req.params.itemId, req.body, req.user.id, req.branchId, req.user.role);
   return successResponse(res, order, 'Order item updated');
 });
 
 const cancelItemHandler = asyncHandler(async (req, res) => {
-  const order = await orderService.cancelOrderItem(req.params.id, req.params.itemId, req.user.id, req.branchId);
+  const order = await orderService.cancelOrderItem(req.params.id, req.params.itemId, req.user.id, req.branchId, req.user.role);
   return successResponse(res, order, 'Order item cancelled');
 });
 

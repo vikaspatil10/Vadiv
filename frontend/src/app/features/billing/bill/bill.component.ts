@@ -55,6 +55,9 @@ export class BillComponent implements OnInit {
   readonly restaurantName = this.appSettings.restaurantName;
   readonly currencySymbol = this.appSettings.currencySymbol;
   readonly invoiceFooter = this.appSettings.invoiceFooter;
+  readonly branchPhone = computed(() => this.appSettings.settings().phoneNumber || this.bill()?.branchId?.phone || '');
+  readonly branchGstNumber = computed(() => this.appSettings.settings().gstNumber || this.bill()?.branchId?.gstNumber || '');
+  readonly branchFoodLicense = computed(() => this.appSettings.settings().foodLicenseNumber || '');
   readonly paymentMethods = [
     { label: 'Cash', value: 'cash' },
     { label: 'Card', value: 'card' },
