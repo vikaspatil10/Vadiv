@@ -44,7 +44,8 @@ const buildEmbeddedOrderItems = (items, menuMap) =>
       menuItemSnapshot: {
         name: menuItem.name,
         price: menuItem.price,
-        gstRate: menuItem.gstRate,
+        gstRate: menuItem.gstType === 'none' ? 0 : menuItem.gstRate,
+        gstType: menuItem.gstType || 'inclusive',
         foodType: menuItem.foodType,
       },
       quantity: item.quantity,

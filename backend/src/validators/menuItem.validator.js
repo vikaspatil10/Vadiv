@@ -15,6 +15,7 @@ const createMenuItemSchema = Joi.object({
     'number.min': 'GST rate must be between 0 and 1',
     'number.max': 'GST rate must be between 0 and 1',
   }),
+  gstType: Joi.string().valid('exclusive', 'inclusive', 'none').optional().default('inclusive'),
 });
 
 const updateMenuItemSchema = Joi.object({
@@ -26,6 +27,7 @@ const updateMenuItemSchema = Joi.object({
   available: Joi.boolean().optional(),
   imageUrl: Joi.string().uri().optional().allow(''),
   gstRate: Joi.number().min(0).max(1).optional(),
+  gstType: Joi.string().valid('exclusive', 'inclusive', 'none').optional(),
 }).min(1);
 
 const listMenuItemsQuerySchema = Joi.object({

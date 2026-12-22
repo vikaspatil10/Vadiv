@@ -2,6 +2,7 @@
 const mongoose = require('mongoose');
 const Order = require('../models/Order');
 const Bill = require('../models/Bill');
+const Transaction = require('../models/Transaction');
 const { getRedisClient } = require('../config/redis');
 
 const SUMMARY_TTL = 15; // seconds
@@ -49,39 +50,95 @@ const getSummary = async (branchId) => {
   const [
     totalSalesResult,
     totalOrders,
+    cancelledCount,
     pendingCount,
     preparingCount,
     topItems,
     weeklyRevenueResult,
+    paymentBreakdownResult,
   ] = await Promise.all([
     Bill.aggregate([
       { $match: { branchId: branchOid, status: 'paid', createdAt: { $gte: start, $lte: end } } },
-      { $group: { _id: null, total: { $sum: '$grandTotal' } } },
+      {
+        $group: {
+          _id: null,
+          total: { $sum: '$grandTotal' },
+          billCount: { $sum: 1 },
+          totalGst: { $sum: { $ifNull: ['$totalGst', 0] } },
+          totalDiscount: { $sum: { $ifNull: ['$discountAmount', 0] } },
+          dineInOrders: {
+            $sum: { $cond: [{ $ne: ['$orderType', 'parcel'] }, 1, 0] },
+          },
+          dineInSales: {
+            $sum: { $cond: [{ $ne: ['$orderType', 'parcel'] }, '$grandTotal', 0] },
+          },
+          parcelOrders: {
+            $sum: { $cond: [{ $eq: ['$orderType', 'parcel'] }, 1, 0] },
+          },
+          parcelSales: {
+            $sum: { $cond: [{ $eq: ['$orderType', 'parcel'] }, '$grandTotal', 0] },
+          },
+        },
+      },
     ]),
     Order.countDocuments({ branchId: branchOid, createdAt: { $gte: start, $lte: end }, status: { $ne: 'cancelled' } }),
+    Order.countDocuments({ branchId: branchOid, createdAt: { $gte: start, $lte: end }, status: 'cancelled' }),
     Order.countDocuments({ branchId: branchOid, status: 'pending' }),
     Order.countDocuments({ branchId: branchOid, status: 'preparing' }),
     Order.aggregate([
       { $match: { branchId: branchOid, createdAt: { $gte: start, $lte: end }, status: { $ne: 'cancelled' } } },
       { $unwind: '$items' },
       { $match: { 'items.status': { $ne: 'cancelled' } } },
-      { $group: { _id: '$items.menuItemId', name: { $first: '$items.menuItemSnapshot.name' }, totalQty: { $sum: '$items.quantity' } } },
+      {
+        $group: {
+          _id: '$items.menuItemId',
+          name: { $first: '$items.menuItemSnapshot.name' },
+          totalQty: { $sum: '$items.quantity' },
+          totalRevenue: {
+            $sum: {
+              $multiply: [
+                { $ifNull: ['$items.menuItemSnapshot.price', 0] },
+                { $ifNull: ['$items.quantity', 0] },
+              ],
+            },
+          },
+        },
+      },
       { $sort: { totalQty: -1 } },
-      { $limit: 5 },
+      { $limit: 8 },
     ]),
     Bill.aggregate([
       { $match: { branchId: branchOid, status: 'paid', createdAt: { $gte: weekStart } } },
       { $group: { _id: null, total: { $sum: '$grandTotal' } } },
     ]),
+    Transaction.aggregate([
+      { $match: { branchId: branchOid, createdAt: { $gte: start, $lte: end } } },
+      { $group: { _id: '$method', total: { $sum: '$amount' }, count: { $sum: 1 } } },
+      { $project: { method: '$_id', total: 1, count: 1, _id: 0 } },
+    ]),
   ]);
 
+  const salesAgg = totalSalesResult[0] || {};
+  const totalSales = salesAgg.total ?? 0;
+  const paidBills = salesAgg.billCount ?? 0;
+
   const result = {
-    totalSales: totalSalesResult[0]?.total ?? 0,
+    totalSales,
     totalOrders,
+    paidBills,
+    avgOrderValue: paidBills > 0 ? totalSales / paidBills : 0,
+    cancelledCount,
     pendingCount,
     preparingCount,
+    totalGst: salesAgg.totalGst ?? 0,
+    totalDiscount: salesAgg.totalDiscount ?? 0,
+    dineInOrders: salesAgg.dineInOrders ?? 0,
+    dineInSales: salesAgg.dineInSales ?? 0,
+    parcelOrders: salesAgg.parcelOrders ?? 0,
+    parcelSales: salesAgg.parcelSales ?? 0,
     topItems,
     weeklyRevenue: weeklyRevenueResult[0]?.total ?? 0,
+    paymentBreakdown: paymentBreakdownResult,
   };
 
   if (memorySummaryCache.size > 200) memorySummaryCache.clear();
@@ -90,23 +147,62 @@ const getSummary = async (branchId) => {
   return result;
 };
 
-const getRevenueTrend = async (branchId) => {
+const getRevenueTrend = async (branchId, from = null, to = null) => {
   const branchOid = toObjectId(branchId);
-  const thirtyDaysAgo = new Date();
-  thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 29);
-  thirtyDaysAgo.setHours(0, 0, 0, 0);
+  const createdAt = {};
+  if (from) {
+    const start = new Date(`${String(from).slice(0, 10)}T00:00:00+05:30`);
+    if (!Number.isNaN(start.getTime())) createdAt.$gte = start;
+  }
+  if (to) {
+    const end = new Date(`${String(to).slice(0, 10)}T23:59:59.999+05:30`);
+    if (!Number.isNaN(end.getTime())) createdAt.$lte = end;
+  }
+  if (!createdAt.$gte) {
+    const thirtyDaysAgo = new Date();
+    thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 29);
+    thirtyDaysAgo.setHours(0, 0, 0, 0);
+    createdAt.$gte = thirtyDaysAgo;
+  }
 
   return Bill.aggregate([
-    { $match: { branchId: branchOid, status: 'paid', createdAt: { $gte: thirtyDaysAgo } } },
+    { $match: { branchId: branchOid, status: 'paid', createdAt } },
     {
       $group: {
-        _id: { $dateToString: { format: '%Y-%m-%d', date: '$createdAt' } },
+        _id: { $dateToString: { format: '%Y-%m-%d', date: '$createdAt', timezone: 'Asia/Kolkata' } },
         revenue: { $sum: '$grandTotal' },
         orders: { $sum: 1 },
+        gst: { $sum: { $ifNull: ['$totalGst', 0] } },
+        discount: { $sum: { $ifNull: ['$discountAmount', 0] } },
+        dineInOrders: {
+          $sum: { $cond: [{ $ne: ['$orderType', 'parcel'] }, 1, 0] },
+        },
+        dineInRevenue: {
+          $sum: { $cond: [{ $ne: ['$orderType', 'parcel'] }, '$grandTotal', 0] },
+        },
+        parcelOrders: {
+          $sum: { $cond: [{ $eq: ['$orderType', 'parcel'] }, 1, 0] },
+        },
+        parcelRevenue: {
+          $sum: { $cond: [{ $eq: ['$orderType', 'parcel'] }, '$grandTotal', 0] },
+        },
       },
     },
     { $sort: { _id: 1 } },
-    { $project: { date: '$_id', revenue: 1, orders: 1, _id: 0 } },
+    {
+      $project: {
+        date: '$_id',
+        revenue: 1,
+        orders: 1,
+        gst: 1,
+        discount: 1,
+        dineInOrders: 1,
+        dineInRevenue: 1,
+        parcelOrders: 1,
+        parcelRevenue: 1,
+        _id: 0,
+      },
+    },
   ]);
 };
 

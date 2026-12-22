@@ -24,7 +24,7 @@ const getRevenueTrendHandler = asyncHandler(async (req, res) => {
   if (req.user.role === 'counter_staff') {
     throw new AuthorizationError('Counter staff can only view today\'s sales');
   }
-  const data = await dashboardService.getRevenueTrend(req.branchId);
+  const data = await dashboardService.getRevenueTrend(req.branchId, req.query.from, req.query.to);
   return successResponse(res, data, 'Revenue trend retrieved');
 });
 

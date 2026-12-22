@@ -36,12 +36,19 @@ const buildBillFinancials = (activeItems, discountType = 'none', discountValue =
 
   for (const item of activeItems) {
     const snap = item.menuItemSnapshot || {};
-    const unitPrice = Number(snap.price) || 0;
-    const gstRate = Number(snap.gstRate) || 0;
+    const rawPrice = Number(snap.price) || 0;
+    // Default to 'inclusive' when gstType is unset so existing menu prices never get double-charged GST
+    const rawGstType = snap.gstType || 'inclusive';
+    const rawGstRate = rawGstType === 'none' ? 0 : (Number(snap.gstRate) || 0);
     const quantity = Number(item.quantity) || 0;
     const idKey = item.menuItemId?._id?.toString?.() || item.menuItemId?.toString?.() || '';
     const name = snap.name || 'Item';
-    const mergeKey = `${idKey || name.trim().toLowerCase()}|${unitPrice}|${gstRate}`;
+
+    // Convert inclusive price to taxable base unit price so Subtotal + GST = exact menu price (never added twice)
+    const unitPrice = rawGstType === 'inclusive' && rawGstRate > 0
+      ? rawPrice / (1 + rawGstRate)
+      : rawPrice;
+    const mergeKey = `${idKey || name.trim().toLowerCase()}|${rawPrice}|${rawGstRate}|${rawGstType}`;
 
     if (mergedMap.has(mergeKey)) {
       const existing = mergedMap.get(mergeKey);
@@ -55,9 +62,9 @@ const buildBillFinancials = (activeItems, discountType = 'none', discountValue =
         name,
         quantity,
         unitPrice,
-        gstRate,
+        gstRate: rawGstRate,
         lineTotal,
-        gstAmount: lineTotal * gstRate,
+        gstAmount: lineTotal * rawGstRate,
       });
     }
   }

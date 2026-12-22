@@ -33,6 +33,11 @@ const menuItemSchema = new mongoose.Schema(
       min: [0, 'GST rate cannot be negative'],
       max: [1, 'GST rate cannot exceed 1 (100%)'],
     },
+    gstType: {
+      type: String,
+      enum: ['exclusive', 'inclusive', 'none'],
+      default: 'inclusive',
+    },
     isDeleted: { type: Boolean, default: false },
     deletedAt: { type: Date },
     createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
