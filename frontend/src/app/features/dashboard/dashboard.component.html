@@ -1,111 +1,508 @@
-    <div class="page-container">
+<div class="page-container pp-dash">
+  <!-- Header & Quick Bar (Petpooja-style) -->
+  <div class="dash-topbar">
+    <div class="dash-title-wrap">
+      <h2 class="dash-heading">Business Dashboard</h2>
+      <div class="dash-sub">{{ branchName() }} · {{ rangeLabel() }}</div>
+    </div>
 
-      @if (loading() && !summary()) {
-        <app-loading-spinner></app-loading-spinner>
+    <div class="dash-controls">
+      <p-button icon="pi pi-refresh" size="small" [outlined]="true"
+        [loading]="refreshing() || loadingRange()" (onClick)="refreshAll(true)" ariaLabel="Refresh dashboard" />
+      <p-button label="Orders" icon="pi pi-receipt" size="small" [outlined]="true" routerLink="/orders" />
+      @if (!isCounterStaff()) {
+        <p-button label="Full Reports" icon="pi pi-chart-bar" size="small" routerLink="/reports" />
       }
+    </div>
+  </div>
 
-      @if (!loading() || summary()) {
-      <!-- KPI Cards -->
-      <div class="kpi-grid">
-        <p-card styleClass="kpi-card" [style]="{ 'border-top': '4px solid #1565c0' }">
-          <div class="kpi-value" style="color:#1565c0">₹{{ summary()?.totalSales | number:'1.0-0' }}</div>
-          <div style="color:#666;margin-top:4px;font-size:13px">Today's Sales</div>
-        </p-card>
-        <p-card styleClass="kpi-card" [style]="{ 'border-top': '4px solid #2e7d32' }">
-          <div class="kpi-value" style="color:#2e7d32">{{ summary()?.totalOrders }}</div>
-          <div style="color:#666;margin-top:4px;font-size:13px">Today's Orders</div>
-        </p-card>
-        <p-card styleClass="kpi-card" [style]="{ 'border-top': '4px solid #e65100' }">
-          <div class="kpi-value" style="color:#e65100">{{ summary()?.pendingCount }}</div>
-          <div style="color:#666;margin-top:4px;font-size:13px">Active KOT</div>
-        </p-card>
-        @if (!isCounterStaff()) {
-          <p-card styleClass="kpi-card" [style]="{ 'border-top': '4px solid #4a148c' }">
-            <div class="kpi-value" style="color:#4a148c">₹{{ summary()?.weeklyRevenue | number:'1.0-0' }}</div>
-            <div style="color:#666;margin-top:4px;font-size:13px">Weekly Revenue</div>
-          </p-card>
+  <!-- Date Filter Bar: Quick Presets + Single Day / Custom Range Picker -->
+  @if (!isCounterStaff()) {
+    <div class="filter-bar">
+      <div class="range-pills">
+        @for (opt of presetOptions; track opt.value) {
+          <button
+            type="button"
+            class="range-pill"
+            [class.active]="preset() === opt.value"
+            (click)="selectPreset(opt.value)">
+            {{ opt.label }}
+          </button>
         }
       </div>
 
-      <div class="dash-panels">
+      <div class="date-range-inputs">
+        <label class="date-field">
+          <span>From</span>
+          <input type="date" [ngModel]="fromDate()" (ngModelChange)="fromDate.set($event); onCustomDateChange()">
+        </label>
+        <label class="date-field">
+          <span>To</span>
+          <input type="date" [ngModel]="toDate()" [min]="fromDate()" (ngModelChange)="toDate.set($event); onCustomDateChange()">
+        </label>
+      </div>
+    </div>
+  }
 
-        <!-- Live Orders Feed -->
-        <p-card>
-          <div style="font-size:15px;font-weight:700;margin-bottom:10px;display:flex;align-items:center;gap:6px">
-            <i class="pi pi-receipt" style="color:#6a4101"></i>
-            Live Orders
-            <span style="font-size:12px;color:#666;font-weight:400">({{ liveOrders().length }} active)</span>
+  @if (loading() && !summary()) {
+    <app-loading-spinner></app-loading-spinner>
+  }
+
+  @if (!loading() || summary()) {
+    <!-- Primary KPI Strip (reflects selected day / range for Admin) -->
+    <div class="kpi-grid">
+      <div class="pp-kpi" style="--accent:#1565c0;--accent-bg:#e3f2fd">
+        <div class="kpi-head">
+          <span class="kpi-label">{{ isCounterStaff() ? "Today's Net Sales" : (isSingleDay() ? 'Day Net Sales' : 'Period Net Sales') }}</span>
+          <span class="kpi-icon"><i class="pi pi-indian-rupee"></i></span>
+        </div>
+        <div class="kpi-value">{{ currencySymbol() }}{{ (isCounterStaff() ? (summary()?.totalSales || 0) : periodTotals().revenue) | number:'1.0-0' }}</div>
+        <div class="kpi-meta">
+          @if (!isCounterStaff()) {
+            Gross: {{ currencySymbol() }}{{ periodTotals().grossSales | number:'1.0-0' }} · Avg: {{ currencySymbol() }}{{ periodTotals().avgBill | number:'1.0-0' }}
+          } @else {
+            Live paid bills
+          }
+        </div>
+      </div>
+
+      <div class="pp-kpi" style="--accent:#16a34a;--accent-bg:#dcfce7">
+        <div class="kpi-head">
+          <span class="kpi-label">{{ isCounterStaff() ? "Today's Orders" : 'Paid Bills' }}</span>
+          <span class="kpi-icon"><i class="pi pi-shopping-bag"></i></span>
+        </div>
+        <div class="kpi-value">{{ isCounterStaff() ? (summary()?.totalOrders || 0) : periodTotals().orders }}</div>
+        <div class="kpi-meta">
+          @if (!isCounterStaff()) {
+            Dine-In: {{ orderTypeSplit().dineInOrders }} · Parcel: {{ orderTypeSplit().parcelOrders }}
+          } @else {
+            Active today
+          }
+        </div>
+      </div>
+
+      <div class="pp-kpi" style="--accent:#ea580c;--accent-bg:#ffedd5">
+        <div class="kpi-head">
+          <span class="kpi-label">Active KOT / Live</span>
+          <span class="kpi-icon"><i class="pi pi-clock"></i></span>
+        </div>
+        <div class="kpi-value">{{ liveOrders().length }}</div>
+        <div class="kpi-meta">
+          Pending: {{ summary()?.pendingCount || 0 }} · Preparing: {{ summary()?.preparingCount || 0 }}
+        </div>
+      </div>
+
+      @if (!isCounterStaff()) {
+        <div class="pp-kpi" style="--accent:#7c3aed;--accent-bg:#ede9fe">
+          <div class="kpi-head">
+            <span class="kpi-label">{{ isSingleDay() ? 'GST + Discounts' : 'Avg Daily Sales' }}</span>
+            <span class="kpi-icon"><i class="pi pi-chart-line"></i></span>
           </div>
-          <div style="max-height:320px;overflow-y:auto">
-            @for (order of liveOrders(); track order._id) {
-              <div (click)="openOrder(order)"
-                style="display:flex;justify-content:space-between;align-items:center;padding:10px 6px;border-bottom:1px solid #f0f0f0;cursor:pointer;gap:8px">
-                <div style="min-width:0">
-                  <div style="font-weight:600;font-size:13px">{{ order.orderNumber }}</div>
-                  <div style="font-size:12px;color:#666">
-                    {{ (order.orderType === 'parcel' || !order.tableId) ? 'PARCEL' : formatTableLabel(order.tableId) }}
-                    · {{ order.createdAt | date:'HH:mm' }}
+          <div class="kpi-value">
+            @if (isSingleDay()) {
+              {{ currencySymbol() }}{{ periodTotals().gst | number:'1.2-2' }}
+            } @else {
+              {{ currencySymbol() }}{{ periodTotals().avgDailyRevenue | number:'1.0-0' }}
+            }
+          </div>
+          <div class="kpi-meta">
+            @if (isSingleDay()) {
+              Discount: {{ currencySymbol() }}{{ periodTotals().discount | number:'1.0-0' }}
+            } @else {
+              Across {{ periodTotals().daysCount }} day(s)
+            }
+          </div>
+        </div>
+      }
+    </div>
+
+    <!-- Secondary Metric Strip (Admin & Super Admin) -->
+    @if (!isCounterStaff()) {
+      <div class="mini-kpi-strip">
+        <div class="mini-kpi">
+          <span class="mini-label">Dine-In Sales</span>
+          <span class="mini-val" style="color:#b45309">{{ currencySymbol() }}{{ orderTypeSplit().dineInSales | number:'1.0-0' }}</span>
+        </div>
+        <div class="mini-kpi">
+          <span class="mini-label">Parcel Sales</span>
+          <span class="mini-val" style="color:#6d28d9">{{ currencySymbol() }}{{ orderTypeSplit().parcelSales | number:'1.0-0' }}</span>
+        </div>
+        <div class="mini-kpi">
+          <span class="mini-label">GST Collected</span>
+          <span class="mini-val" style="color:#0369a1">{{ currencySymbol() }}{{ periodTotals().gst | number:'1.2-2' }}</span>
+        </div>
+        <div class="mini-kpi">
+          <span class="mini-label">Discounts</span>
+          <span class="mini-val" style="color:#dc2626">{{ currencySymbol() }}{{ periodTotals().discount | number:'1.0-0' }}</span>
+        </div>
+        <div class="mini-kpi">
+          <span class="mini-label">Cancelled Orders</span>
+          <span class="mini-val" style="color:#6b7280">{{ cancelledOrders().length }}</span>
+        </div>
+      </div>
+
+      <!-- Charts Row -->
+      <div class="charts-grid">
+        <!-- Day-wise Sales Bar Chart -->
+        <p-card styleClass="dash-card">
+          <div class="card-head">
+            <div>
+              <div class="card-title"><i class="pi pi-chart-bar"></i> Day-wise Sales Trend</div>
+              <div class="card-sub">
+                @if (hoveredDay(); as h) {
+                  <strong>{{ h.label }}</strong>: {{ currencySymbol() }}{{ h.revenue | number:'1.0-0' }} ({{ h.orders }} bills · Dine-In {{ h.dineInOrders }}, Parcel {{ h.parcelOrders }})
+                } @else {
+                  {{ rangeLabel() }} · Peak: {{ currencySymbol() }}{{ maxChartRevenue() | number:'1.0-0' }}
+                }
+              </div>
+            </div>
+          </div>
+
+          <div class="bar-chart-wrap" (mouseleave)="hoveredDay.set(null)">
+            <div class="bar-chart" [class.compact-bars]="daywiseSeries().length >= 14">
+              @for (day of daywiseSeries(); track day.date) {
+                <div
+                  class="bar-col"
+                  [class.hovered]="hoveredDay()?.date === day.date"
+                  (mouseenter)="hoveredDay.set(day)"
+                  (click)="hoveredDay.set(day)">
+                  <div class="bar-value">
+                    @if (daywiseSeries().length <= 10 && day.revenue > 0) {
+                      {{ day.revenue >= 1000 ? ((day.revenue / 1000) | number:'1.1-1') + 'k' : (day.revenue | number:'1.0-0') }}
+                    }
+                  </div>
+                  <div class="bar-track">
+                    <div
+                      class="bar-fill"
+                      [class.zero]="day.revenue === 0"
+                      [style.height.%]="day.heightPct"
+                      [title]="day.label + ': ' + currencySymbol() + day.revenue.toFixed(0) + ' (' + day.orders + ' bills)'">
+                    </div>
+                  </div>
+                  <div class="bar-label">{{ day.shortLabel.split(' ')[0] }}</div>
+                </div>
+              }
+            </div>
+          </div>
+        </p-card>
+
+        <!-- Payment Mode Donut Chart -->
+        <p-card styleClass="dash-card">
+          <div class="card-head">
+            <div>
+              <div class="card-title"><i class="pi pi-wallet"></i> Payment Modes</div>
+              <div class="card-sub">{{ rangeLabel() }} · Cash / UPI / Card</div>
+            </div>
+          </div>
+
+          @if (paymentSegments().length > 0) {
+            <div class="donut-layout">
+              <div class="donut-svg-wrap">
+                <svg viewBox="0 0 140 140" class="donut-svg">
+                  <circle cx="70" cy="70" r="50" fill="none" stroke="#f1f5f9" stroke-width="20"></circle>
+                  @for (seg of paymentSegments(); track seg.method) {
+                    <circle
+                      cx="70"
+                      cy="70"
+                      r="50"
+                      fill="none"
+                      [attr.stroke]="seg.color"
+                      stroke-width="20"
+                      [attr.stroke-dasharray]="seg.dashArray"
+                      [attr.stroke-dashoffset]="seg.dashOffset"
+                      transform="rotate(-90 70 70)">
+                    </circle>
+                  }
+                </svg>
+                <div class="donut-center">
+                  <div class="donut-total">{{ currencySymbol() }}{{ paymentTotal() | number:'1.0-0' }}</div>
+                  <div class="donut-caption">Total</div>
+                </div>
+              </div>
+
+              <div class="donut-legend">
+                @for (seg of paymentSegments(); track seg.method) {
+                  <div class="legend-row">
+                    <span class="legend-dot" [style.background]="seg.color"></span>
+                    <span class="legend-name">{{ seg.label }} ({{ seg.count }})</span>
+                    <span class="legend-pct">{{ seg.pct }}%</span>
+                    <span class="legend-val">{{ currencySymbol() }}{{ seg.total | number:'1.0-0' }}</span>
+                  </div>
+                }
+              </div>
+            </div>
+          } @else {
+            <div class="empty-block">
+              <i class="pi pi-wallet"></i>
+              <p>No payments recorded in this range</p>
+            </div>
+          }
+        </p-card>
+      </div>
+
+      <!-- Insights Row: Order Type Split + Item-wise Sales -->
+      <div class="dash-panels">
+        <p-card styleClass="dash-card">
+          <div class="card-head">
+            <div>
+              <div class="card-title"><i class="pi pi-chart-pie"></i> Order Type Split</div>
+              <div class="card-sub">{{ rangeLabel() }} · Dine-In vs Parcel</div>
+            </div>
+          </div>
+
+          <div class="split-bars">
+            <div class="split-row">
+              <div class="split-top">
+                <span class="split-name"><i class="pi pi-objects-column" style="color:#b45309"></i> Dine-In</span>
+                <span class="split-val">{{ currencySymbol() }}{{ orderTypeSplit().dineInSales | number:'1.0-0' }} · {{ orderTypeSplit().dineInOrders }} bills ({{ orderTypeSplit().dineInPct }}%)</span>
+              </div>
+              <div class="progress-track">
+                <div class="progress-fill dine-in" [style.width.%]="orderTypeSplit().dineInPct"></div>
+              </div>
+            </div>
+
+            <div class="split-row">
+              <div class="split-top">
+                <span class="split-name"><i class="pi pi-shopping-bag" style="color:#6d28d9"></i> Parcel / Takeaway</span>
+                <span class="split-val">{{ currencySymbol() }}{{ orderTypeSplit().parcelSales | number:'1.0-0' }} · {{ orderTypeSplit().parcelOrders }} bills ({{ orderTypeSplit().parcelPct }}%)</span>
+              </div>
+              <div class="progress-track">
+                <div class="progress-fill parcel" [style.width.%]="orderTypeSplit().parcelPct"></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Tax / GST Slab Breakdown inside same clean card -->
+          <div class="sub-section">
+            <div class="sub-title"><i class="pi pi-percentage"></i> Tax / GST Summary</div>
+            @if (taxRows().length > 0) {
+              <table class="mini-table">
+                <thead>
+                  <tr>
+                    <th>Slab</th>
+                    <th class="num-col">Taxable</th>
+                    <th class="num-col">CGST</th>
+                    <th class="num-col">SGST</th>
+                    <th class="num-col">Total GST</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (t of taxRows(); track t.gstRate) {
+                    <tr>
+                      <td>{{ (t.gstRate * 100) | number:'1.0-1' }}%</td>
+                      <td class="num-col">{{ currencySymbol() }}{{ t.taxableAmount | number:'1.2-2' }}</td>
+                      <td class="num-col">{{ currencySymbol() }}{{ (t.gstAmount / 2) | number:'1.2-2' }}</td>
+                      <td class="num-col">{{ currencySymbol() }}{{ (t.gstAmount / 2) | number:'1.2-2' }}</td>
+                      <td class="num-col"><strong>{{ currencySymbol() }}{{ t.gstAmount | number:'1.2-2' }}</strong></td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            } @else {
+              <div class="empty-inline">No tax data for selected dates</div>
+            }
+          </div>
+        </p-card>
+
+        <p-card styleClass="dash-card">
+          <div class="card-head">
+            <div>
+              <div class="card-title"><i class="pi pi-star" style="color:#d97706"></i> Item-wise Sales</div>
+              <div class="card-sub">{{ itemSales().length }} items sold · sorted by revenue</div>
+            </div>
+            <input type="search" class="inline-search" [ngModel]="itemSearch()" (ngModelChange)="itemSearch.set($event)" placeholder="Search item…">
+          </div>
+          <div class="items-scroll">
+            @for (item of filteredItemSales(); track item.name; let i = $index) {
+              <div class="top-item-row">
+                <span class="rank-badge">{{ i + 1 }}</span>
+                <div class="top-item-body">
+                  <div class="top-item-line">
+                    <span class="top-item-name">{{ item.name }}</span>
+                    <span class="top-item-meta">
+                      <strong>{{ item.quantitySold }}</strong> qty · <strong>{{ currencySymbol() }}{{ item.totalRevenue | number:'1.0-0' }}</strong>
+                    </span>
+                  </div>
+                  <div class="progress-track slim">
+                    <div class="progress-fill item-fill" [style.width.%]="itemSharePct(item.totalRevenue)"></div>
                   </div>
                 </div>
-                <div style="display:flex;align-items:center;gap:8px;flex-shrink:0">
-                  <app-status-badge [status]="order.status"></app-status-badge>
-                  <span style="color:#6a4101;font-size:12px;font-weight:600">Open ›</span>
-                </div>
               </div>
             } @empty {
-              <div style="text-align:center;padding:24px;color:#999;font-size:13px">
-                No active orders
-              </div>
+              <div class="empty-block">No item sales for selected dates</div>
             }
           </div>
         </p-card>
-
-        <!-- Top Items (Admin & Super Admin only) -->
-        @if (!isCounterStaff()) {
-          <p-card>
-            <div style="font-size:15px;font-weight:700;margin-bottom:10px;display:flex;align-items:center;gap:6px">
-              <i class="pi pi-star" style="color:#d97706"></i>
-              Top Items Today
-            </div>
-            @for (item of summary()?.topItems || []; track item.name; let i = $index) {
-              <div style="display:flex;align-items:center;padding:8px 0;border-bottom:1px solid #f0f0f0">
-                <span style="width:24px;height:24px;background:#6a4101;color:#fff;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:11px;margin-right:12px">{{ i+1 }}</span>
-                <span style="flex:1;font-size:13px">{{ item.name }}</span>
-                <span style="font-weight:600;color:#1565c0">{{ item.totalQty }} sold</span>
-              </div>
-            } @empty {
-              <div style="text-align:center;padding:24px;color:#999;font-size:13px">
-                No data yet
-              </div>
-            }
-          </p-card>
-        }
       </div>
 
-      <!-- Waiter Performance (Admin & Super Admin only) -->
-      @if (!isCounterStaff() && waiterPerf().length) {
-        <p-card>
-          <div style="font-size:15px;font-weight:700;margin-bottom:10px;display:flex;align-items:center;gap:6px">
-            <i class="pi pi-users" style="color:#6a4101"></i>
-            Waiter Performance Today
+      <!-- Day-wise Sales Report Table -->
+      <p-card styleClass="dash-card daywise-card">
+        <div class="card-head">
+          <div>
+            <div class="card-title"><i class="pi pi-calendar"></i> Day-wise Sales Report</div>
+            <div class="card-sub">{{ rangeLabel() }} ({{ periodTotals().daysCount }} day{{ periodTotals().daysCount === 1 ? '' : 's' }})</div>
           </div>
-          <p-table [value]="waiterPerf()" size="small" [tableStyle]="{ 'min-width': '340px' }">
+          <p-button label="Export CSV" icon="pi pi-download" size="small" [outlined]="true" (onClick)="exportDaywiseCsv()" />
+        </div>
+
+        <div class="desktop-table-wrap">
+          <p-table [value]="daywiseTableRows()" size="small" [tableStyle]="{ 'min-width': '620px' }">
             <ng-template #header>
               <tr>
-                <th>Waiter</th>
-                <th>Orders Served</th>
-                <th>Avg Order Value</th>
+                <th>Date</th>
+                <th class="num-col">Orders</th>
+                <th class="num-col">Dine-In</th>
+                <th class="num-col">Parcel</th>
+                <th class="num-col">GST</th>
+                <th class="num-col">Discount</th>
+                <th class="num-col">Net Sales</th>
               </tr>
             </ng-template>
-            <ng-template #body let-r>
-              <tr>
-                <td>{{ r.waiterName }}</td>
-                <td>{{ r.ordersServed }}</td>
-                <td>₹{{ r.avgOrderValue | number:'1.0-0' }}</td>
+            <ng-template #body let-row>
+              <tr [class.zero-row]="row.revenue === 0">
+                <td><strong>{{ row.label }}</strong></td>
+                <td class="num-col">{{ row.orders }}</td>
+                <td class="num-col">{{ row.dineInOrders }} ({{ currencySymbol() }}{{ row.dineInRevenue | number:'1.0-0' }})</td>
+                <td class="num-col">{{ row.parcelOrders }} ({{ currencySymbol() }}{{ row.parcelRevenue | number:'1.0-0' }})</td>
+                <td class="num-col">{{ currencySymbol() }}{{ row.gst | number:'1.2-2' }}</td>
+                <td class="num-col">{{ currencySymbol() }}{{ row.discount | number:'1.0-0' }}</td>
+                <td class="num-col"><strong style="color:#1565c0">{{ currencySymbol() }}{{ row.revenue | number:'1.0-0' }}</strong></td>
+              </tr>
+            </ng-template>
+            <ng-template #footer>
+              <tr class="totals-row">
+                <td><strong>Total</strong></td>
+                <td class="num-col"><strong>{{ periodTotals().orders }}</strong></td>
+                <td class="num-col"><strong>{{ periodTotals().dineInOrders }} ({{ currencySymbol() }}{{ periodTotals().dineInRevenue | number:'1.0-0' }})</strong></td>
+                <td class="num-col"><strong>{{ periodTotals().parcelOrders }} ({{ currencySymbol() }}{{ periodTotals().parcelRevenue | number:'1.0-0' }})</strong></td>
+                <td class="num-col"><strong>{{ currencySymbol() }}{{ periodTotals().gst | number:'1.2-2' }}</strong></td>
+                <td class="num-col"><strong>{{ currencySymbol() }}{{ periodTotals().discount | number:'1.0-0' }}</strong></td>
+                <td class="num-col"><strong style="color:#1565c0">{{ currencySymbol() }}{{ periodTotals().revenue | number:'1.0-0' }}</strong></td>
               </tr>
             </ng-template>
           </p-table>
+        </div>
+
+        <div class="mobile-card-list">
+          @for (row of daywiseTableRows(); track row.date) {
+            <div class="mobile-row-card" [class.zero-row]="row.revenue === 0">
+              <div class="mobile-row-head">
+                <strong>{{ row.label }}</strong>
+                <strong style="color:#1565c0">{{ currencySymbol() }}{{ row.revenue | number:'1.0-0' }}</strong>
+              </div>
+              <div class="mobile-row-meta">
+                Orders: {{ row.orders }} · Dine-In: {{ row.dineInOrders }} · Parcel: {{ row.parcelOrders }}
+              </div>
+              <div class="mobile-row-meta">
+                GST: {{ currencySymbol() }}{{ row.gst | number:'1.2-2' }} · Discount: {{ currencySymbol() }}{{ row.discount | number:'1.0-0' }}
+              </div>
+            </div>
+          }
+        </div>
+      </p-card>
+
+      <!-- Cancelled Orders Audit -->
+      @if (cancelledOrders().length > 0) {
+        <p-card styleClass="dash-card">
+          <div class="card-head">
+            <div>
+              <div class="card-title"><i class="pi pi-ban" style="color:#dc2626"></i> Cancelled Orders Audit ({{ cancelledOrders().length }})</div>
+              <div class="card-sub">{{ rangeLabel() }}</div>
+            </div>
+          </div>
+          <div class="desktop-table-wrap">
+            <p-table [value]="cancelledOrders()" size="small" [tableStyle]="{ 'min-width': '520px' }">
+              <ng-template #header>
+                <tr>
+                  <th>Order #</th>
+                  <th>Table</th>
+                  <th>Waiter</th>
+                  <th>Cancelled By</th>
+                  <th>Reason</th>
+                  <th>Time</th>
+                </tr>
+              </ng-template>
+              <ng-template #body let-c>
+                <tr>
+                  <td><strong>{{ c.orderNumber }}</strong></td>
+                  <td>{{ c.table }}</td>
+                  <td>{{ c.waiter }}</td>
+                  <td>{{ c.cancelledBy }}</td>
+                  <td>{{ c.reason }}</td>
+                  <td>{{ c.cancelledAt | date:'dd MMM, HH:mm' }}</td>
+                </tr>
+              </ng-template>
+            </p-table>
+          </div>
         </p-card>
       }
+    }
+
+    <!-- Live Orders + Waiter Performance -->
+    <div class="dash-panels">
+      <p-card styleClass="dash-card">
+        <div class="card-head">
+          <div class="card-title">
+            <i class="pi pi-receipt" style="color:#6a4101"></i>
+            Live Orders
+            <span class="muted-count">({{ liveOrders().length }} active)</span>
+          </div>
+          <a routerLink="/orders" class="card-link">View all ›</a>
+        </div>
+        <div class="live-orders-scroll">
+          @for (order of liveOrders(); track order._id) {
+            <div class="live-order-row" (click)="openOrder(order)">
+              <div style="min-width:0">
+                <div class="live-order-num">{{ order.orderNumber }}</div>
+                <div class="live-order-meta">
+                  {{ (order.orderType === 'parcel' || !order.tableId) ? 'PARCEL' : formatTableLabel(order.tableId) }}
+                  · {{ order.createdAt | date:'HH:mm' }}
+                  @if (formatOrderTimer(order)) {
+                    <span class="live-timer"><i class="pi pi-clock"></i> {{ formatOrderTimer(order) }}</span>
+                  }
+                </div>
+              </div>
+              <div class="live-order-right">
+                <app-status-badge [status]="order.status"></app-status-badge>
+                <span class="open-link">Open ›</span>
+              </div>
+            </div>
+          } @empty {
+            <div class="empty-block">No active orders right now</div>
+          }
+        </div>
+      </p-card>
+
+      @if (!isCounterStaff()) {
+        <p-card styleClass="dash-card">
+          <div class="card-head">
+            <div>
+              <div class="card-title"><i class="pi pi-users" style="color:#6a4101"></i> Waiter Performance (Today)</div>
+              <div class="card-sub">Completed orders &amp; average bill value</div>
+            </div>
+          </div>
+          @if (waiterPerf().length) {
+            <p-table [value]="waiterPerf()" size="small" [tableStyle]="{ 'min-width': '300px' }">
+              <ng-template #header>
+                <tr>
+                  <th>Waiter</th>
+                  <th class="num-col">Orders</th>
+                  <th class="num-col">Avg Bill</th>
+                </tr>
+              </ng-template>
+              <ng-template #body let-r>
+                <tr>
+                  <td><strong>{{ r.waiterName }}</strong></td>
+                  <td class="num-col">{{ r.ordersServed }}</td>
+                  <td class="num-col">{{ currencySymbol() }}{{ r.avgOrderValue | number:'1.0-0' }}</td>
+                </tr>
+              </ng-template>
+            </p-table>
+          } @else {
+            <div class="empty-block">No completed waiter orders yet today</div>
+          }
+        </p-card>
       }
     </div>
+  }
+</div>

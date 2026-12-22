@@ -1,35 +1,37 @@
 <div class="order-page">
   <div class="controls-bar">
     <div class="filters-row">
-      <p-select
-        [ngModel]="statusFilter()"
-        (ngModelChange)="setStatusFilter($event)"
-        [options]="statusFilterOptions()"
-        optionLabel="label"
-        optionValue="value"
-        size="small"
-        appendTo="body"
-        styleClass="filter-select status-select"
-        ariaLabel="Filter by order status">
-        <ng-template #selectedItem let-opt>
-          @if (opt) {
+      @if (!isWaiter()) {
+        <p-select
+          [ngModel]="statusFilter()"
+          (ngModelChange)="setStatusFilter($event)"
+          [options]="statusFilterOptions()"
+          optionLabel="label"
+          optionValue="value"
+          size="small"
+          appendTo="body"
+          styleClass="filter-select status-select"
+          ariaLabel="Filter by order status">
+          <ng-template #selectedItem let-opt>
+            @if (opt) {
+              <span class="select-opt">
+                @if (opt.dot) {
+                  <span class="status-dot" [style.background]="opt.dot"></span>
+                }
+                <span>{{ opt.label }}</span>
+              </span>
+            }
+          </ng-template>
+          <ng-template #item let-opt>
             <span class="select-opt">
               @if (opt.dot) {
                 <span class="status-dot" [style.background]="opt.dot"></span>
               }
               <span>{{ opt.label }}</span>
             </span>
-          }
-        </ng-template>
-        <ng-template #item let-opt>
-          <span class="select-opt">
-            @if (opt.dot) {
-              <span class="status-dot" [style.background]="opt.dot"></span>
-            }
-            <span>{{ opt.label }}</span>
-          </span>
-        </ng-template>
-      </p-select>
+          </ng-template>
+        </p-select>
+      }
 
       <p-select
         [ngModel]="orderTypeFilter()"
@@ -62,7 +64,7 @@
     <app-loading-spinner></app-loading-spinner>
   } @else {
     <div class="order-grid">
-      @for (order of filteredOrders(); track order._id) {
+      @for (order of filteredOrders(); track order._id) { 
         <p-card
           styleClass="order-card {{ canEditOrder(order) ? 'clickable-card' : '' }}"
           [style]="{ 'border-top': '5px solid ' + statusColor(order.status), 'background-color': statusCardBg(order.status) }"
@@ -70,6 +72,12 @@
 
           <div class="order-card-header">
             <span class="order-num">{{ order.orderNumber }}</span>
+             @if (isActiveOrder(order) && formatOrderTimer(order)) {
+              <span class="order-timer-pill" title="Occupied time">
+                <i class="pi pi-clock"></i>
+                {{ formatOrderTimer(order) }}
+              </span>
+            }
             <div class="order-target">
               @if (order.orderType === 'parcel' || !order.tableId) {
                 <app-status-badge status="parcel"></app-status-badge>
@@ -123,6 +131,7 @@
 
           <div class="order-card-footer">
             <app-status-badge [status]="order.status"></app-status-badge>
+           
             <span class="meta-item">
               <i class="pi pi-user"></i>
               {{ order.waiterId?.name || 'Staff' }}

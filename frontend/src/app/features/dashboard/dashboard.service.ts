@@ -15,7 +15,9 @@ export class DashboardService {
       silent ? { headers: { 'X-Silent-Loader': '1' } } : undefined,
     );
   }
-  getRevenueTrend(): Observable<ApiResponse<unknown[]>> { return this.http.get<ApiResponse<unknown[]>>(`${this.url}/revenue-trend`); }
+  getRevenueTrend(params?: Record<string, string>): Observable<ApiResponse<unknown[]>> {
+    return this.http.get<ApiResponse<unknown[]>>(`${this.url}/revenue-trend`, params ? { params } : undefined);
+  }
   getWaiterPerformance(): Observable<ApiResponse<unknown[]>> { return this.http.get<ApiResponse<unknown[]>>(`${this.url}/waiter-performance`); }
   getKitchenEfficiency(): Observable<ApiResponse<unknown[]>> { return this.http.get<ApiResponse<unknown[]>>(`${this.url}/kitchen-efficiency`); }
 }

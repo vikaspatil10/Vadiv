@@ -80,7 +80,7 @@
                 <div class="mobile-item-sub">
                   {{ r.quantity }} × {{ currencySymbol() }}{{ r.unitPrice | number:'1.2-2' }}
                   @if (r.gstAmount > 0) {
-                    <span> + GST {{ currencySymbol() }}{{ r.gstAmount | number:'1.2-2' }}</span>
+                    <span> (GST {{ currencySymbol() }}{{ r.gstAmount | number:'1.2-2' }})</span>
                   }
                 </div>
               </div>

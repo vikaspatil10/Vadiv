@@ -26,10 +26,11 @@ export class PrinterSettingsDialogComponent implements OnInit {
   readonly dialogRef = inject(DynamicDialogRef);
 
   readonly modeOptions: Array<{ label: string; value: PrinterMode }> = [
+    { label: 'USB Direct (Wired Thermal Printer — PC Chrome / Edge)', value: 'usb' },
     { label: 'Bluetooth Direct (ESC/POS — Android App / Chrome / PC)', value: 'bluetooth' },
-    { label: 'Android RawBT App (All Classic Bluetooth & USB Printers)', value: 'rawbt' },
+    { label: 'Android RawBT App (All Classic Bluetooth & USB OTG Printers)', value: 'rawbt' },
     { label: 'Local LAN / Counter Print Agent (HTTP)', value: 'local_agent' },
-    { label: 'Browser / System Print Dialog (58mm / 80mm)', value: 'browser' },
+    { label: 'Browser / System Print Dialog (58mm / 80mm — Installed Drivers)', value: 'browser' },
   ];
 
   readonly paperOptions: Array<{ label: string; value: PaperWidth }> = [
@@ -120,6 +121,33 @@ export class PrinterSettingsDialogComponent implements OnInit {
       await this.printer.openBluetoothSettings();
     } catch (err: any) {
       this.errorMsg.set(err?.message || 'Could not open Bluetooth settings');
+    }
+  }
+
+  async pairUsb(): Promise<void> {
+    this.busy.set(true);
+    this.errorMsg.set('');
+    try {
+      const name = await this.printer.connectUsb();
+      this.deviceName.set(name);
+      this.toast.success(`Connected to ${name}`);
+    } catch (err: any) {
+      this.errorMsg.set(err?.message || 'USB printer connection failed');
+    } finally {
+      this.busy.set(false);
+    }
+  }
+
+  async disconnectUsb(): Promise<void> {
+    this.busy.set(true);
+    this.errorMsg.set('');
+    try {
+      await this.printer.disconnectUsb();
+      this.toast.success('USB printer disconnected');
+    } catch (err: any) {
+      this.errorMsg.set(err?.message || 'Could not disconnect USB printer');
+    } finally {
+      this.busy.set(false);
     }
   }
 

@@ -11,6 +11,34 @@
       [options]="paperOptions" optionLabel="label" optionValue="value" size="small" [fluid]="true" appendTo="body"></p-select>
   </div>
 
+  @if (mode === 'usb') {
+    <div class="bluetooth-box">
+      <div class="bluetooth-header">
+        <div>
+          <strong>USB Printer Status:</strong>
+          @if (printer.isUsbConnected) {
+            <span class="bt-connected">Connected ({{ deviceName() || 'USB Printer' }})</span>
+          } @else {
+            <span class="bt-disconnected">
+              {{ deviceName() ? ('Last selected: ' + deviceName() + ' (tap Connect)') : 'Not connected yet' }}
+            </span>
+          }
+        </div>
+        <div class="bt-actions">
+          @if (printer.isUsbConnected) {
+            <p-button label="Disconnect" size="small" [outlined]="true" severity="secondary"
+              [disabled]="busy()" (onClick)="disconnectUsb()"></p-button>
+          }
+          <p-button [label]="busy() ? 'Connecting…' : (printer.isUsbConnected ? 'Switch' : 'Connect USB')"
+            icon="pi pi-link" size="small" [loading]="busy()" [disabled]="busy()" (onClick)="pairUsb()"></p-button>
+        </div>
+      </div>
+      <div class="bluetooth-note">
+        For wired ESC/POS printers like <strong>RP326 (80mm / 3-inch USB)</strong> on Chrome/Edge (PC). Set <strong>Thermal Paper Size</strong> to <strong>80mm</strong>. If Windows locks the USB port with its built-in printer driver, switch mode to <strong>Browser / System Print Dialog</strong> to print through the installed RP326 driver.
+      </div>
+    </div>
+  }
+
   @if (mode === 'bluetooth') {
     <div class="bluetooth-box">
       <div class="bluetooth-header">

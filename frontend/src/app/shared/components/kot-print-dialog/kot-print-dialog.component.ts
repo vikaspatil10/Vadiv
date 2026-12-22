@@ -68,6 +68,7 @@ export class KotPrintDialogComponent {
 
   get printerLabel(): string {
     const cfg = this.printer.config();
+    if (cfg.mode === 'usb') return `USB (${cfg.deviceName || 'Wired'}, ${cfg.paperWidth})`;
     if (cfg.mode === 'bluetooth') return `Bluetooth (${cfg.deviceName || 'BLE'}, ${cfg.paperWidth})`;
     if (cfg.mode === 'rawbt') return `Android RawBT (${cfg.paperWidth})`;
     if (cfg.mode === 'local_agent') return `Local Agent (${cfg.paperWidth})`;

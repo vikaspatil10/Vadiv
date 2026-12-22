@@ -30,6 +30,20 @@
       [fluid]="true"></textarea>
   </div>
 
+  <div class="p-field">
+    <label class="p-field-label" for="itemGstType">GST Option</label>
+    <p-select
+      inputId="itemGstType"
+      formControlName="gstType"
+      [options]="gstTypeOptions"
+      optionLabel="label"
+      optionValue="value"
+      size="small"
+      [fluid]="true"
+      appendTo="body"
+      (onChange)="onGstTypeChange($event.value)" />
+  </div>
+
   <div class="pair">
     <div class="p-field">
       <label class="p-field-label" for="itemPrice">Price</label>
@@ -40,13 +54,19 @@
     </div>
 
     <div class="p-field">
-      <label class="p-field-label" for="itemGst">GST</label>
+      <label class="p-field-label" for="itemGst">GST %</label>
       <p-inputgroup>
         <input id="itemGst" pInputText pSize="small" type="number" formControlName="gstPercent" min="0" max="100" step="0.01" />
         <p-inputgroup-addon>%</p-inputgroup-addon>
       </p-inputgroup>
     </div>
   </div>
+
+  @if (pricePreview) {
+    <div style="font-size:12px;color:#475569;background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:6px 10px">
+      {{ pricePreview }}
+    </div>
+  }
 
   <div class="p-field">
     <label class="p-field-label" for="itemFoodType">Food type</label>

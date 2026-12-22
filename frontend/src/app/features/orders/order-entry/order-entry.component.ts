@@ -20,12 +20,14 @@ import { ConfirmDialogComponent } from '../../../shared/components/confirm-dialo
 import { KotPrintDialogComponent } from '../../../shared/components/kot-print-dialog/kot-print-dialog.component';
 import { LoadingSpinnerComponent } from '../../../shared/components/loading-spinner/loading-spinner.component';
 import { StatusBadgeComponent } from '../../../shared/components/status-badge/status-badge.component';
+import { formatElapsedTimer, getEarliestActiveOrderTime } from '../../../core/utils/table-timer.helper';
 
 interface CartItem {
   menuItemId: string;
   name: string;
   price: number;
   gstRate: number;
+  gstType?: 'exclusive' | 'inclusive' | 'none';
   foodType: string;
   quantity: number;
   specialInstructions: string;
@@ -85,6 +87,7 @@ export class OrderEntryComponent implements OnInit {
   readonly loadingOrder = signal(false);
   readonly updatingItemId = signal<string | null>(null);
   readonly mobileView = signal<'menu' | 'cart'>('menu');
+  readonly nowMs = signal(Date.now());
   readonly canBill = computed(() => ['counter_staff', 'admin', 'super_admin'].includes(this.authService.currentUser()?.role || ''));
   readonly isAdmin = computed(() => ['admin', 'super_admin'].includes(this.authService.currentUser()?.role || ''));
 
@@ -158,17 +161,40 @@ export class OrderEntryComponent implements OnInit {
   readonly activeOrderTotal = computed(() =>
     this.activeOrderItems().reduce((sum: number, i: any) => {
       const price = Number(i.menuItemSnapshot?.price) || 0;
-      const gst = Number(i.menuItemSnapshot?.gstRate) || 0;
-      return sum + price * i.quantity * (1 + gst);
+      const gstType = i.menuItemSnapshot?.gstType || 'inclusive';
+      const gst = gstType === 'none' ? 0 : (Number(i.menuItemSnapshot?.gstRate) || 0);
+      const gross = gstType === 'inclusive' || gstType === 'none' ? price : price * (1 + gst);
+      return sum + gross * i.quantity;
     }, 0),
   );
 
-  readonly subtotal = computed(() => this.cart().reduce((s, i) => s + i.price * i.quantity, 0));
-  readonly totalGst = computed(() => this.cart().reduce((s, i) => s + i.price * i.quantity * (i.gstRate || 0), 0));
+  readonly subtotal = computed(() => this.cart().reduce((s, i) => {
+    const qty = i.quantity;
+    const type = i.gstType || 'inclusive';
+    const rate = type === 'none' ? 0 : (i.gstRate || 0);
+    const lineBase = type === 'inclusive' && rate > 0
+      ? (i.price * qty) / (1 + rate)
+      : i.price * qty;
+    return s + lineBase;
+  }, 0));
+
+  readonly totalGst = computed(() => this.cart().reduce((s, i) => {
+    const qty = i.quantity;
+    const type = i.gstType || 'inclusive';
+    const rate = type === 'none' ? 0 : (i.gstRate || 0);
+    if (rate <= 0) return s;
+    const gross = i.price * qty;
+    const lineGst = type === 'inclusive' ? gross - gross / (1 + rate) : gross * rate;
+    return s + lineGst;
+  }, 0));
+
   readonly grandTotal = computed(() => this.subtotal() + this.totalGst());
 
   ngOnInit(): void {
     this.loadTables();
+
+    const timerId = setInterval(() => this.nowMs.set(Date.now()), 1000);
+    this.destroyRef.onDestroy(() => clearInterval(timerId));
 
     const orderIdParam = this.route.snapshot.queryParamMap.get('orderId');
     if (orderIdParam) {
@@ -191,13 +217,32 @@ export class OrderEntryComponent implements OnInit {
     this.socketService.onTableStatusChanged().pipe(takeUntilDestroyed(this.destroyRef)).subscribe(({ tableId, status }) => {
       this.allTables.update(list => list.map(x => {
         if (x._id !== tableId) return x;
-        return status === 'available' ? { ...x, status, activeOrderCount: 0 } : { ...x, status };
+        return status === 'available'
+          ? { ...x, status, activeOrderCount: 0, occupiedSince: null }
+          : { ...x, status };
+      }));
+      this.buildSections();
+    });
+
+    this.socketService.onOrderNew().pipe(takeUntilDestroyed(this.destroyRef)).subscribe(({ order }) => {
+      const o: any = order;
+      const tId = o?.tableId?._id || o?.tableId;
+      if (!tId || o?.orderType === 'parcel') return;
+      const createdAt = o?.createdAt || new Date().toISOString();
+      this.allTables.update(list => list.map(x => {
+        if (x._id !== tId) return x;
+        return {
+          ...x,
+          status: x.status === 'available' ? 'occupied' : x.status,
+          activeOrderCount: (x.activeOrderCount || 0) + 1,
+          occupiedSince: x.occupiedSince || createdAt,
+        };
       }));
       this.buildSections();
     });
 
     this.socketService.onBillingCompleted().pipe(takeUntilDestroyed(this.destroyRef)).subscribe(({ tableId }) => {
-      this.allTables.update(list => list.map(x => x._id === tableId ? { ...x, status: 'available', activeOrderCount: 0 } : x));
+      this.allTables.update(list => list.map(x => x._id === tableId ? { ...x, status: 'available', activeOrderCount: 0, occupiedSince: null } : x));
       if (this.selectedTable()?._id === tableId) {
         this.activeOrder.set(null);
       }
@@ -277,12 +322,16 @@ export class OrderEntryComponent implements OnInit {
         ).subscribe({
           next: or => {
             const orders: any[] = (or.data as any) || [];
-            this.allTables.update(list => list.map(t => ({
-              ...t,
-              activeOrderCount: orders.filter((o: any) =>
+            this.allTables.update(list => list.map(t => {
+              const activeForTable = orders.filter((o: any) =>
                 (o.tableId?._id || o.tableId) === t._id && ACTIVE_STATUSES.includes(o.status),
-              ).length,
-            })));
+              );
+              return {
+                ...t,
+                activeOrderCount: activeForTable.length,
+                occupiedSince: getEarliestActiveOrderTime(activeForTable, t._id),
+              };
+            }));
             this.buildSections();
           },
           error: () => { /* ignore */ },
@@ -424,6 +473,16 @@ export class OrderEntryComponent implements OnInit {
     return /^table\b/i.test(raw) ? raw : `Table ${raw}`;
   }
 
+  formatOccupiedTimer(table: any): string {
+    if (!table?.occupiedSince) return '';
+    return formatElapsedTimer(table.occupiedSince, this.nowMs());
+  }
+
+  activeTableTimer(): string {
+    const start = this.activeOrder()?.createdAt || this.selectedTable()?.occupiedSince;
+    return formatElapsedTimer(start, this.nowMs());
+  }
+
   addToCart(item: any): void {
     if (!item.available || !this.canEditCart()) return;
     this.cart.update(list => {
@@ -435,7 +494,9 @@ export class OrderEntryComponent implements OnInit {
         ...list,
         {
           menuItemId: item._id, name: item.name, price: item.price,
-          gstRate: item.gstRate || 0, foodType: item.foodType,
+          gstRate: item.gstType === 'none' ? 0 : (item.gstRate || 0),
+          gstType: item.gstType || 'inclusive',
+          foodType: item.foodType,
           quantity: 1, specialInstructions: '', showNote: false,
         },
       ];
@@ -549,9 +610,20 @@ export class OrderEntryComponent implements OnInit {
             this.orderType() === 'parcel' ? 'Parcel order placed — KOT ready!' : 'Order placed — KOT ready!',
           );
           if (this.orderType() === 'dine_in' && table) {
+            const startedAt = res.data?.createdAt || new Date().toISOString();
             this.allTables.update(list => list.map(t =>
-              t._id === table._id ? { ...t, status: 'occupied', activeOrderCount: (t.activeOrderCount || 0) + 1 } : t,
+              t._id === table._id
+                ? {
+                    ...t,
+                    status: 'occupied',
+                    activeOrderCount: (t.activeOrderCount || 0) + 1,
+                    occupiedSince: t.occupiedSince || startedAt,
+                  }
+                : t,
             ));
+            this.selectedTable.update(cur => cur && cur._id === table._id
+              ? { ...cur, status: 'occupied', occupiedSince: cur.occupiedSince || startedAt }
+              : cur);
             this.buildSections();
           }
           if (openKotPrint) {

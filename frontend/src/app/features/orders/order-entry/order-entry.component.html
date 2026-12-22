@@ -118,6 +118,12 @@
       @if (activeOrder(); as ao) {
         <span class="context-order-num">{{ ao.orderNumber }}</span>
         <app-status-badge [status]="ao.status"></app-status-badge>
+        @if (activeTableTimer()) {
+          <span class="context-timer">
+            <i class="pi pi-clock"></i>
+            {{ activeTableTimer() }}
+          </span>
+        }
       }
 
       <span class="spacer"></span>

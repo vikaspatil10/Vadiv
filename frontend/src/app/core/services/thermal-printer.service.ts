@@ -10,7 +10,7 @@ import {
   getBillTotalQuantity,
 } from '../utils/bill-display.helper';
 
-export type PrinterMode = 'browser' | 'bluetooth' | 'rawbt' | 'local_agent';
+export type PrinterMode = 'browser' | 'bluetooth' | 'usb' | 'rawbt' | 'local_agent';
 export type PaperWidth = '58mm' | '80mm';
 
 export interface PrinterConfig {
@@ -65,6 +65,10 @@ export class ThermalPrinterService {
 
   private bleDevice: any = null;
   private bleCharacteristic: any = null;
+  private usbDevice: any = null;
+  private usbEndpointOut: number | null = null;
+  private usbInterfaceNum: number | null = null;
+  readonly usbConnected = signal(false);
   readonly isNativeAndroid = Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android';
   readonly nativeConnected = signal(false);
   private readonly logoUrl = 'assets/logo.jpg';
@@ -93,6 +97,14 @@ export class ThermalPrinterService {
     return !!(this.bleDevice?.gatt?.connected && this.bleCharacteristic);
   }
 
+  get isUsbSupported(): boolean {
+    return typeof navigator !== 'undefined' && !!(navigator as any).usb;
+  }
+
+  get isUsbConnected(): boolean {
+    return !!(this.usbConnected() && this.usbDevice?.opened && this.usbEndpointOut !== null);
+  }
+
   private loadConfig(): PrinterConfig {
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
@@ -115,6 +127,104 @@ export class ThermalPrinterService {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
     this.config.set(next);
     this.configSubject.next(next);
+  }
+
+  // ── USB Direct (WebUSB ESC/POS for wired printers like RP326) ─────────────
+  async connectUsb(): Promise<string> {
+    const usb = typeof navigator !== 'undefined' ? (navigator as any).usb : null;
+    if (!usb) {
+      throw new Error('WebUSB is not supported in this browser. Use Google Chrome or Microsoft Edge on PC, or select Browser Print Dialog.');
+    }
+
+    const device = await usb.requestDevice({ filters: [] });
+    await this.attachUsbDevice(device);
+    const name = device.productName || 'USB Thermal Printer';
+    this.saveConfig({ mode: 'usb', deviceName: name });
+    return name;
+  }
+
+  private async attachUsbDevice(device: any): Promise<void> {
+    if (!device.opened) {
+      await device.open();
+    }
+    if (!device.configuration) {
+      await device.selectConfiguration(1);
+    }
+
+    const interfaces: any[] = device.configuration?.interfaces || [];
+    let selectedInterface: any = null;
+    let outEndpoint: number | null = null;
+
+    // Prefer USB Printer Class (7), otherwise any interface with a bulk OUT endpoint
+    for (const iface of interfaces) {
+      const alt = iface.alternates?.[0];
+      if (!alt) continue;
+      const ep = (alt.endpoints || []).find((e: any) => e.direction === 'out' && e.type === 'bulk')
+        || (alt.endpoints || []).find((e: any) => e.direction === 'out');
+      if (ep) {
+        if (alt.interfaceClass === 7) {
+          selectedInterface = iface;
+          outEndpoint = ep.endpointNumber;
+          break;
+        }
+        if (!selectedInterface) {
+          selectedInterface = iface;
+          outEndpoint = ep.endpointNumber;
+        }
+      }
+    }
+
+    if (!selectedInterface || outEndpoint === null) {
+      throw new Error('Selected USB device does not expose a printable OUT endpoint.');
+    }
+
+    try {
+      await device.claimInterface(selectedInterface.interfaceNumber);
+    } catch {
+      throw new Error(
+        'USB port is busy or locked by Windows printer driver. Either use "Browser / System Print Dialog" with your installed RP326 driver, or switch the USB driver to WinUSB using Zadig for direct WebUSB printing.'
+      );
+    }
+
+    this.usbDevice = device;
+    this.usbInterfaceNum = selectedInterface.interfaceNumber;
+    this.usbEndpointOut = outEndpoint;
+    this.usbConnected.set(true);
+  }
+
+  async disconnectUsb(): Promise<void> {
+    if (this.usbDevice) {
+      try {
+        if (this.usbInterfaceNum !== null && this.usbDevice.opened) {
+          await this.usbDevice.releaseInterface(this.usbInterfaceNum);
+        }
+        if (this.usbDevice.opened) {
+          await this.usbDevice.close();
+        }
+      } catch { /* ignore */ }
+    }
+    this.usbDevice = null;
+    this.usbInterfaceNum = null;
+    this.usbEndpointOut = null;
+    this.usbConnected.set(false);
+  }
+
+  private async ensureUsbEndpoint(): Promise<void> {
+    if (this.isUsbConnected) return;
+    if (this.usbDevice) {
+      await this.attachUsbDevice(this.usbDevice);
+      return;
+    }
+    await this.connectUsb();
+  }
+
+  private async writeUsb(bytes: Uint8Array): Promise<void> {
+    await this.ensureUsbEndpoint();
+    const chunkSize = 4096;
+    for (let offset = 0; offset < bytes.length; offset += chunkSize) {
+      const chunk = bytes.slice(offset, offset + chunkSize);
+      await this.usbDevice.transferOut(this.usbEndpointOut, chunk);
+    }
   }
 
   // ── Bluetooth Pairing ──────────────────────────────────────────────────────
@@ -422,6 +532,10 @@ export class ThermalPrinterService {
         return;
       }
       await this.writeBle(bytes);
+      return;
+    }
+    if (cfg.mode === 'usb') {
+      await this.writeUsb(bytes);
       return;
     }
     if (cfg.mode === 'rawbt') {

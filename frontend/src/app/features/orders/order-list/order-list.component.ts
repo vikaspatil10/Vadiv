@@ -16,6 +16,7 @@ import { LoadingSpinnerComponent } from '../../../shared/components/loading-spin
 import { StatusBadgeComponent } from '../../../shared/components/status-badge/status-badge.component';
 import { AuthService } from '../../../core/services/auth.service';
 import { ToastService } from '../../../core/services/toast.service';
+import { formatElapsedTimer } from '../../../core/utils/table-timer.helper';
 
 const ACTIVE_STATUSES = ['pending', 'accepted', 'preparing', 'ready', 'served'];
 
@@ -51,6 +52,8 @@ export class OrderListComponent implements OnInit {
   readonly statusFilter = signal<'' | 'active' | 'completed' | 'cancelled'>('');
   readonly orderTypeFilter = signal<'' | 'dine_in' | 'parcel'>('');
   readonly role = computed(() => this.authService.currentUser()?.role || '');
+  readonly isWaiter = computed(() => this.role() === 'waiter');
+  readonly nowMs = signal(Date.now());
 
   private statusPriority(status: string): number {
     if (ACTIVE_STATUSES.includes(status)) return 0;
@@ -79,9 +82,12 @@ export class OrderListComponent implements OnInit {
   readonly filteredOrders = computed(() => {
     const s = this.statusFilter();
     const t = this.orderTypeFilter();
+    const waiterOnly = this.isWaiter();
     return this.orders()
       .filter(o => {
-        const statusOk = !s || (s === 'active' ? ACTIVE_STATUSES.includes(o.status) : o.status === s);
+        const statusOk = waiterOnly
+          ? ACTIVE_STATUSES.includes(o.status)
+          : (!s || (s === 'active' ? ACTIVE_STATUSES.includes(o.status) : o.status === s));
         const typeOk = !t || (o.orderType || 'dine_in') === t;
         return statusOk && typeOk;
       })
@@ -96,6 +102,8 @@ export class OrderListComponent implements OnInit {
   readonly canBill = computed(() => ['counter_staff', 'admin', 'super_admin'].includes(this.role()));
 
   ngOnInit(): void {
+    const timerId = setInterval(() => this.nowMs.set(Date.now()), 1000);
+    this.destroyRef.onDestroy(() => clearInterval(timerId));
     this.load();
 
     this.socketService.connected.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(connected => {
@@ -158,6 +166,11 @@ export class OrderListComponent implements OnInit {
 
   isActiveOrder(order: any): boolean {
     return ACTIVE_STATUSES.includes(order.status);
+  }
+
+  formatOrderTimer(order: any): string {
+    if (!this.isActiveOrder(order) || !order?.createdAt) return '';
+    return formatElapsedTimer(order.createdAt, this.nowMs());
   }
 
   canEditOrder(order: any): boolean {

@@ -6,11 +6,15 @@ import { CardModule } from 'primeng/card';
 import { DialogService } from 'primeng/dynamicdialog';
 import { TooltipModule } from 'primeng/tooltip';
 import { TableService } from '../table.service';
+import { OrderService } from '../../orders/order.service';
 import { SocketService } from '../../../core/services/socket.service';
 import { TableFormComponent } from '../table-form/table-form.component';
 import { ConfirmDialogComponent } from '../../../shared/components/confirm-dialog/confirm-dialog.component';
 import { LoadingSpinnerComponent } from '../../../shared/components/loading-spinner/loading-spinner.component';
 import { StatusBadgeComponent } from '../../../shared/components/status-badge/status-badge.component';
+import { formatElapsedTimer, getEarliestActiveOrderTime } from '../../../core/utils/table-timer.helper';
+
+const ACTIVE_ORDER_STATUSES = ['pending', 'accepted', 'preparing', 'ready', 'served'];
 
 @Component({
   selector: 'app-table-list',
@@ -27,6 +31,7 @@ import { StatusBadgeComponent } from '../../../shared/components/status-badge/st
 })
 export class TableListComponent implements OnInit {
   private readonly tableService = inject(TableService);
+  private readonly orderService = inject(OrderService);
   private readonly socketService = inject(SocketService);
   private readonly dialog = inject(DialogService);
   private readonly destroyRef = inject(DestroyRef);
@@ -34,18 +39,32 @@ export class TableListComponent implements OnInit {
   readonly tables = signal<any[]>([]);
   readonly loading = signal(true);
   readonly deletingId = signal<string | null>(null);
+  readonly nowMs = signal(Date.now());
 
   ngOnInit(): void {
     this.load();
+    const timerId = setInterval(() => this.nowMs.set(Date.now()), 1000);
+    this.destroyRef.onDestroy(() => clearInterval(timerId));
     this.socketService.connected.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(connected => {
       if (connected) this.load(true);
     });
     this.socketService.onTableStatusChanged().pipe(takeUntilDestroyed(this.destroyRef)).subscribe(({ tableId, status }) => {
-      this.tables.update(list => list.map(x => x._id === tableId ? { ...x, status } : x));
+      this.tables.update(list => list.map(x => x._id === tableId
+        ? { ...x, status, occupiedSince: status === 'available' ? null : x.occupiedSince }
+        : x));
+    });
+    this.socketService.onOrderNew().pipe(takeUntilDestroyed(this.destroyRef)).subscribe(({ order }) => {
+      const o: any = order;
+      const tId = o?.tableId?._id || o?.tableId;
+      if (!tId || o?.orderType === 'parcel') return;
+      const startedAt = o?.createdAt || new Date().toISOString();
+      this.tables.update(list => list.map(x => x._id === tId
+        ? { ...x, status: x.status === 'available' ? 'occupied' : x.status, occupiedSince: x.occupiedSince || startedAt }
+        : x));
     });
     this.socketService.onBillingCompleted().pipe(takeUntilDestroyed(this.destroyRef)).subscribe(({ tableId }) => {
       if (tableId) {
-        this.tables.update(list => list.map(x => x._id === tableId ? { ...x, status: 'available' } : x));
+        this.tables.update(list => list.map(x => x._id === tableId ? { ...x, status: 'available', occupiedSince: null } : x));
       }
     });
     this.socketService.fallbackPoll(15000, 45000).pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => this.load(true));
@@ -58,11 +77,29 @@ export class TableListComponent implements OnInit {
     }
     this.tableService.getTables(undefined, silent).subscribe({
       next: res => {
-        this.tables.set((res.data as any) || []);
+        const tableList = (res.data as any) || [];
+        this.tables.set(tableList);
         this.loading.set(false);
+        this.orderService.getOrders(
+          { status: ACTIVE_ORDER_STATUSES.join(','), pageSize: '100' },
+          true,
+        ).subscribe({
+          next: or => {
+            const orders: any[] = (or.data as any) || [];
+            this.tables.update(list => list.map(t => ({
+              ...t,
+              occupiedSince: getEarliestActiveOrderTime(orders, t._id),
+            })));
+          },
+          error: () => { /* ignore */ },
+        });
       },
       error: () => this.loading.set(false),
     });
+  }
+
+  formatOccupiedTimer(table: any): string {
+    return formatElapsedTimer(table?.occupiedSince, this.nowMs());
   }
 
   openForm(table?: any): void {

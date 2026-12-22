@@ -157,6 +157,24 @@
   }
 }
 
+.order-timer-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 10px;
+  background: #fff3e0;
+  color: #e65100;
+  font-size: 11.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  border: 1px solid #ffcc80;
+
+  i {
+    font-size: 11px;
+  }
+}
+
 .empty-orders {
   text-align: center;
   padding: 48px;

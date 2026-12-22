@@ -47,7 +47,7 @@ export class LoginComponent {
           super_admin: '/orders',
           admin: '/orders',
           counter_staff: '/orders',
-          waiter: '/orders',
+          waiter: '/orders/new',
           chef: '/kds',
         };
         this.router.navigate([roleRoutes[role] || '/orders']);
