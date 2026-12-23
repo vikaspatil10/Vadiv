@@ -1,13 +1,13 @@
 # Zero-dependency Windows Local Print Agent for Vadhiv POS
-# Receives POST http://127.0.0.1:9100/print with JSON { "type": "...", "rawBase64": "..." }
-# and sends raw ESC/POS bytes (including Marathi/logo raster images) directly to RP326-POS80.
+# Automatically detects the connected USB/POS thermal printer (e.g., RP326-POS80, POS-58, Epson TM, etc.)
+# and receives POST http://127.0.0.1:9100/print with JSON { "type": "...", "rawBase64": "..." }.
 #
 # Usage:
 #   powershell -ExecutionPolicy Bypass -File .\scripts\windows-print-agent.ps1
-#   (Optional) -PrinterName "RP326-POS80" -Port 9100
+#   (Optional) -PrinterName "Exact Printer Name" -Port 9100
 
 param(
-    [string]$PrinterName = "RP326-POS80",
+    [string]$PrinterName = "",
     [int]$Port = 9100,
     [string[]]$AllowedOrigins = @(
         "http://localhost:4200",
@@ -76,12 +76,70 @@ public static class RawPrinterHelper {
 }
 "@
 
+function Resolve-ThermalPrinter {
+    param([string]$PreferredName = "")
+
+    if ($PreferredName) { return $PreferredName }
+
+    $virtualPattern = '^(Microsoft Print to PDF|Microsoft XPS Document Writer|OneNote|Fax|Send To OneNote|Adobe PDF|Foxit)'
+    $posPattern = 'RP326|POS[-_ ]?(58|80)|THERMAL|RECEIPT|XPRINTER|TM[-_ ]?(T|M|U)|TVS|BIXOLON|STAR|58MM|80MM|ESC.?POS'
+
+    try {
+        $printers = @(Get-Printer -ErrorAction Stop)
+        if ($printers.Count -gt 0) {
+            # 1. Exact/partial POS or thermal printer name
+            $match = $printers | Where-Object { $_.Name -match $posPattern } | Select-Object -First 1
+            if ($match) { return $match.Name }
+
+            # 2. Any USB-connected non-virtual printer
+            $match = $printers | Where-Object { $_.PortName -match '^USB' -and $_.Name -notmatch $virtualPattern } | Select-Object -First 1
+            if ($match) { return $match.Name }
+
+            # 3. Any non-virtual printer
+            $match = $printers | Where-Object { $_.Name -notmatch $virtualPattern } | Select-Object -First 1
+            if ($match) { return $match.Name }
+
+            return $printers[0].Name
+        }
+    } catch {
+        # Fallback to .NET PrinterSettings if CIM/Get-Printer is unavailable
+    }
+
+    try {
+        Add-Type -AssemblyName System.Drawing -ErrorAction SilentlyContinue
+        $names = @([System.Drawing.Printing.PrinterSettings]::InstalledPrinters)
+        if ($names.Count -gt 0) {
+            $match = $names | Where-Object { $_ -match $posPattern } | Select-Object -First 1
+            if ($match) { return $match }
+
+            $defaultSettings = New-Object System.Drawing.Printing.PrinterSettings
+            if ($defaultSettings.IsValid -and $defaultSettings.PrinterName -notmatch $virtualPattern) {
+                return $defaultSettings.PrinterName
+            }
+
+            $match = $names | Where-Object { $_ -notmatch $virtualPattern } | Select-Object -First 1
+            if ($match) { return $match }
+
+            return $names[0]
+        }
+    } catch {}
+
+    return ""
+}
+
+$explicitPrinter = $PrinterName
+$activePrinter = Resolve-ThermalPrinter -PreferredName $explicitPrinter
+
 $prefix = "http://127.0.0.1:$Port/"
 $listener = New-Object System.Net.HttpListener
 $listener.Prefixes.Add($prefix)
 $listener.Start()
 
-Write-Host "Vadhiv POS Print Agent listening on ${prefix}print -> Printer: $PrinterName" -ForegroundColor Green
+if ($activePrinter) {
+    Write-Host "Vadhiv POS Print Agent listening on ${prefix}print -> Auto-detected Printer: $activePrinter" -ForegroundColor Green
+} else {
+    Write-Host "Vadhiv POS Print Agent listening on ${prefix}print -> No printer detected yet (will auto-detect on print)" -ForegroundColor Yellow
+}
 Write-Host "Keep this window open while printing from Chrome/Edge. Press Ctrl+C to stop." -ForegroundColor DarkGray
 
 try {
@@ -128,7 +186,9 @@ try {
         }
 
         if ($req.HttpMethod -eq "GET" -and $req.Url.AbsolutePath -eq "/health") {
-            $body = [System.Text.Encoding]::UTF8.GetBytes((@{ ok = $true; printer = $PrinterName } | ConvertTo-Json -Compress))
+            $detected = Resolve-ThermalPrinter -PreferredName $explicitPrinter
+            if ($detected) { $activePrinter = $detected }
+            $body = [System.Text.Encoding]::UTF8.GetBytes((@{ ok = $true; printer = $activePrinter } | ConvertTo-Json -Compress))
             $res.ContentType = "application/json"
             $res.StatusCode = 200
             $res.OutputStream.Write($body, 0, $body.Length)
@@ -144,16 +204,28 @@ try {
                 $bytes = [Convert]::FromBase64String([string]$payload.rawBase64)
                 $docName = if ($payload.type) { "VadhivPOS-$($payload.type)" } else { "VadhivPOS-Receipt" }
 
-                $ok = [RawPrinterHelper]::SendBytesToPrinter($PrinterName, $bytes, $docName)
+                $targetPrinter = Resolve-ThermalPrinter -PreferredName $explicitPrinter
+                if (-not $targetPrinter) {
+                    $msg = [System.Text.Encoding]::UTF8.GetBytes((@{ ok = $false; error = "No thermal printer detected. Connect the USB printer and try again." } | ConvertTo-Json -Compress))
+                    $res.StatusCode = 503
+                    $res.ContentType = "application/json"
+                    $res.OutputStream.Write($msg, 0, $msg.Length)
+                    Write-Host "[$(Get-Date -Format 'HH:mm:ss')] Print failed: no printer detected" -ForegroundColor Red
+                    $res.Close()
+                    continue
+                }
+                $activePrinter = $targetPrinter
+
+                $ok = [RawPrinterHelper]::SendBytesToPrinter($targetPrinter, $bytes, $docName)
                 if ($ok) {
-                    $msg = [System.Text.Encoding]::UTF8.GetBytes((@{ ok = $true } | ConvertTo-Json -Compress))
+                    $msg = [System.Text.Encoding]::UTF8.GetBytes((@{ ok = $true; printer = $targetPrinter } | ConvertTo-Json -Compress))
                     $res.StatusCode = 200
-                    Write-Host "[$(Get-Date -Format 'HH:mm:ss')] Printed $docName ($($bytes.Length) bytes)" -ForegroundColor Cyan
+                    Write-Host "[$(Get-Date -Format 'HH:mm:ss')] Printed $docName to '$targetPrinter' ($($bytes.Length) bytes)" -ForegroundColor Cyan
                 } else {
                     $errCode = [Runtime.InteropServices.Marshal]::GetLastWin32Error()
-                    $msg = [System.Text.Encoding]::UTF8.GetBytes((@{ ok = $false; error = "Win32 error $errCode" } | ConvertTo-Json -Compress))
+                    $msg = [System.Text.Encoding]::UTF8.GetBytes((@{ ok = $false; printer = $targetPrinter; error = "Win32 error $errCode" } | ConvertTo-Json -Compress))
                     $res.StatusCode = 500
-                    Write-Host "[$(Get-Date -Format 'HH:mm:ss')] Print failed (Win32 error $errCode)" -ForegroundColor Red
+                    Write-Host "[$(Get-Date -Format 'HH:mm:ss')] Print failed on '$targetPrinter' (Win32 error $errCode)" -ForegroundColor Red
                 }
                 $res.ContentType = "application/json"
                 $res.OutputStream.Write($msg, 0, $msg.Length)

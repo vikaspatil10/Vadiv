@@ -954,10 +954,10 @@ export class ThermalPrinterService {
     const items = this.resolveKotItems(payload);
     const totalQty = items.reduce((s, i) => s + (Number(i.quantity) || 0), 0);
 
-    const titleSize = is58 ? 26 : 32;
-    const metaSize = is58 ? 19 : 23;
-    const itemSize = is58 ? 21 : 25;
-    const noteSize = is58 ? 17 : 20;
+    const titleSize = is58 ? 30 : 36;
+    const metaSize = is58 ? 22 : 26;
+    const itemSize = is58 ? 25 : 30;
+    const noteSize = is58 ? 20 : 23;
 
     return this.renderReceiptCanvas(paper, (ctx, width, padX, innerW, measureOnly) => {
       let y = is58 ? 8 : 12;
@@ -1003,33 +1003,29 @@ export class ThermalPrinterService {
         y += extraGap;
       };
 
-      drawCenteredWrapped(restaurant, `600 ${titleSize}px ${this.rasterFont}`, titleSize, 2);
-      if (branch) {
-        drawCenteredWrapped(branch, `400 ${metaSize}px ${this.rasterFont}`, metaSize, 2);
-      }
       drawCenteredWrapped(
-        payload.isSupplementary ? 'SUPPLEMENTARY KOT' : 'KITCHEN ORDER TICKET',
-        `600 ${metaSize}px ${this.rasterFont}`,
-        metaSize,
-        4
+        payload.isSupplementary ? 'ADD-ON KOT' : 'KOT',
+        `700 ${metaSize + 2}px ${this.rasterFont}`,
+        metaSize + 2,
+        2
       );
       drawCenteredWrapped(
         isParcel ? 'PARCEL / TAKEAWAY' : `TABLE: ${tableNum}`,
-        `600 ${titleSize - 2}px ${this.rasterFont}`,
-        titleSize - 2,
+        `700 ${titleSize}px ${this.rasterFont}`,
+        titleSize,
         2
       );
 
       drawRule(4, 7, 1);
 
-      drawLeftLine(`Order: ${order.orderNumber || ''}`, `400 ${metaSize}px ${this.rasterFont}`, metaSize);
-      drawLeftLine(`Waiter: ${waiter}`, `400 ${metaSize}px ${this.rasterFont}`, metaSize);
-      drawLeftLine(`Time: ${formatReceiptTimestamp(new Date())}`, `400 ${metaSize}px ${this.rasterFont}`, metaSize);
+      drawLeftLine(`Order: ${order.orderNumber || ''}`, `600 ${metaSize}px ${this.rasterFont}`, metaSize);
+      drawLeftLine(`Waiter: ${waiter}`, `600 ${metaSize}px ${this.rasterFont}`, metaSize);
+      drawLeftLine(`Time: ${formatReceiptTimestamp(new Date())}`, `600 ${metaSize}px ${this.rasterFont}`, metaSize);
 
       drawRule(5, 7, 1);
 
       const nameW = innerW - Math.floor(innerW * 0.18);
-      ctx.font = `600 ${metaSize}px ${this.rasterFont}`;
+      ctx.font = `700 ${metaSize}px ${this.rasterFont}`;
       if (!measureOnly) {
         ctx.fillStyle = '#000000';
         ctx.textAlign = 'left';
@@ -1044,7 +1040,7 @@ export class ThermalPrinterService {
       const itemLineH = Math.round(itemSize * 1.36);
       const noteLineH = Math.round(noteSize * 1.32);
       for (const item of items) {
-        ctx.font = `400 ${itemSize}px ${this.rasterFont}`;
+        ctx.font = `700 ${itemSize}px ${this.rasterFont}`;
         const nameLines = this.wrapCanvasText(ctx, item.name, nameW);
         if (!measureOnly) {
           ctx.fillStyle = '#000000';
@@ -1058,7 +1054,7 @@ export class ThermalPrinterService {
         y += nameLines.length * itemLineH;
 
         if (item.specialInstructions) {
-          ctx.font = `400 ${noteSize}px ${this.rasterFont}`;
+          ctx.font = `600 ${noteSize}px ${this.rasterFont}`;
           const noteLines = this.wrapCanvasText(ctx, `* ${item.specialInstructions}`, innerW - 10);
           for (const nl of noteLines) {
             if (!measureOnly) {
@@ -1073,7 +1069,7 @@ export class ThermalPrinterService {
       }
 
       drawRule(3, 7, 1);
-      drawCenteredWrapped(`Total Items: ${totalQty}`, `600 ${metaSize}px ${this.rasterFont}`, metaSize, 8);
+      drawCenteredWrapped(`Total Items: ${totalQty}`, `700 ${metaSize + 2}px ${this.rasterFont}`, metaSize + 2, 8);
       return y + 10;
     });
   }
@@ -1144,18 +1140,15 @@ export class ThermalPrinterService {
     const cmds: Array<number | string> = [
       0x1b, 0x40, // ESC @ init
       0x1b, 0x61, 0x01, // center
-      0x1d, 0x21, 0x11, // double w+h
-      `${restaurant}\n`,
-      0x1d, 0x21, 0x00, // normal
+      0x1b, 0x45, 0x01, // bold
+      payload.isSupplementary ? '*** ADD-ON KOT ***\n' : '*** KOT ***\n',
+      0x1b, 0x45, 0x00,
     ];
-
-    if (branch) cmds.push(`${branch}\n`);
-    cmds.push(payload.isSupplementary ? '*** SUPPLEMENTARY KOT ***\n' : '*** KITCHEN ORDER TICKET ***\n');
 
     if (isParcel) {
       cmds.push(0x1b, 0x45, 0x01, 0x1d, 0x21, 0x01, '[ PARCEL / TAKEAWAY ]\n', 0x1d, 0x21, 0x00, 0x1b, 0x45, 0x00);
     } else {
-      cmds.push(0x1b, 0x45, 0x01, `TABLE: ${tableNum}\n`, 0x1b, 0x45, 0x00);
+      cmds.push(0x1b, 0x45, 0x01, 0x1d, 0x21, 0x01, `TABLE: ${tableNum}\n`, 0x1d, 0x21, 0x00, 0x1b, 0x45, 0x00);
     }
 
     cmds.push(
@@ -1173,7 +1166,7 @@ export class ThermalPrinterService {
     );
 
     for (const item of items) {
-      cmds.push(0x1b, 0x45, 0x01, this.padLine(item.name, `x${item.quantity}`, w) + '\n', 0x1b, 0x45, 0x00);
+      cmds.push(0x1b, 0x45, 0x01, 0x1d, 0x21, 0x01, this.padLine(item.name, `x${item.quantity}`, w) + '\n', 0x1d, 0x21, 0x00, 0x1b, 0x45, 0x00);
       if (item.specialInstructions) {
         cmds.push(`  * ${item.specialInstructions}\n`);
       }
@@ -1400,27 +1393,25 @@ export class ThermalPrinterService {
   <title>KOT - ${this.escapeHtml(order.orderNumber || '')}</title>
   <style>
     @page { margin: 3mm; }
-    body { font-family: 'Courier New', monospace; width: ${widthMm}; margin: 0 auto; color: #000; font-size: 12px; }
+    body { font-family: 'Arial', 'Helvetica Neue', 'Segoe UI', sans-serif; width: ${widthMm}; margin: 0 auto; color: #000; font-size: 14px; }
     .center { text-align: center; }
     .hdr { border-bottom: 1px dashed #000; padding-bottom: 6px; margin-bottom: 6px; }
     .logo { display: block; width: 64px; height: 64px; margin: 0 auto 4px; border-radius: 50%; object-fit: cover; }
-    .title { font-size: 14px; font-weight: 700; }
-    .type-box { display: inline-block; border: 2px solid #000; padding: 3px 8px; font-weight: 700; font-size: 13px; margin-top: 5px; }
-    .meta { font-size: 12px; line-height: 1.5; border-bottom: 1px dashed #000; padding-bottom: 6px; margin-bottom: 6px; }
+    .title { font-size: 16px; font-weight: 800; }
+    .type-box { display: inline-block; border: 2px solid #000; padding: 3px 10px; font-weight: 800; font-size: 15px; margin-top: 5px; }
+    .meta { font-size: 14px; line-height: 1.55; border-bottom: 1px dashed #000; padding-bottom: 6px; margin-bottom: 6px; }
     table { width: 100%; border-collapse: collapse; }
-    th { text-align: left; border-bottom: 1px solid #000; padding: 3px 0; font-size: 12px; }
-    th.qty, td.qty { text-align: right; width: 38px; vertical-align: top; font-weight: 700; }
-    td { padding: 5px 4px 5px 0; border-bottom: 1px dotted #999; }
-    .name { font-weight: 700; font-size: 13px; }
-    .note { font-size: 11px; font-weight: 700; margin-top: 2px; }
-    .ftr { border-top: 1px dashed #000; margin-top: 8px; padding-top: 6px; text-align: center; font-size: 11px; }
+    th { text-align: left; border-bottom: 1.5px solid #000; padding: 4px 0; font-size: 14px; font-weight: 700; }
+    th.qty, td.qty { text-align: right; width: 44px; vertical-align: top; font-weight: 800; font-size: 15px; }
+    td { padding: 6px 4px 6px 0; border-bottom: 1px dotted #999; }
+    .name { font-weight: 700; font-size: 15px; }
+    .note { font-size: 13px; font-weight: 700; margin-top: 2px; }
+    .ftr { border-top: 1px dashed #000; margin-top: 8px; padding-top: 6px; text-align: center; font-size: 13px; font-weight: 700; }
   </style>
 </head>
 <body>
   <div class="hdr center">
-    <div class="title">${this.escapeHtml(restaurant)}</div>
-    ${branch ? `<div>${this.escapeHtml(branch)}</div>` : ''}
-    <div style="font-weight:700;margin-top:4px">${payload.isSupplementary ? '*** SUPPLEMENTARY KOT ***' : '*** KITCHEN ORDER TICKET ***'}</div>
+    <div style="font-weight:700;font-size:14px">${payload.isSupplementary ? '*** ADD-ON KOT ***' : '*** KOT ***'}</div>
     ${isParcel ? '<div class="type-box">PARCEL / TAKEAWAY</div>' : ''}
   </div>
   <div class="meta">

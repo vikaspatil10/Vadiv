@@ -44,6 +44,8 @@ export class PrinterSettingsDialogComponent implements OnInit {
   deviceAddress = signal('');
   agentUrl = 'http://127.0.0.1:9100/print';
   readonly busy = signal(false);
+  readonly checkingAgent = signal(false);
+  readonly agentStatus = signal<{ ok: boolean; text: string } | null>(null);
   readonly loadingDevices = signal(false);
   readonly pairedDevices = signal<PairedBluetoothDevice[]>([]);
   readonly errorMsg = signal('');
@@ -70,6 +72,41 @@ export class PrinterSettingsDialogComponent implements OnInit {
     });
     if (this.printer.isNativeAndroid && this.mode === 'bluetooth' && this.pairedDevices().length === 0) {
       void this.loadPairedDevices();
+    }
+  }
+
+  downloadPrintAgent(): void {
+    const a = document.createElement('a');
+    a.href = 'assets/downloads/VadhivPOS-PrintAgent-Setup.bat';
+    a.download = 'VadhivPOS-PrintAgent-Setup.bat';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    this.toast.success('Installer downloaded — double-click to set up automatically');
+  }
+
+  async checkAgentStatus(): Promise<void> {
+    this.checkingAgent.set(true);
+    this.agentStatus.set(null);
+    try {
+      const base = (this.agentUrl || 'http://127.0.0.1:9100/print').trim().replace(/\/print\/?$/i, '');
+      const res = await fetch(`${base}/health`, { method: 'GET' });
+      const data = await res.json();
+      if (data?.ok) {
+        this.agentStatus.set({
+          ok: true,
+          text: data.printer ? `Connected · Printer: ${data.printer}` : 'Agent running · Waiting for USB printer',
+        });
+      } else {
+        this.agentStatus.set({ ok: false, text: 'Print agent did not respond as expected' });
+      }
+    } catch {
+      this.agentStatus.set({
+        ok: false,
+        text: 'Not running — download and double-click the installer above once',
+      });
+    } finally {
+      this.checkingAgent.set(false);
     }
   }
 

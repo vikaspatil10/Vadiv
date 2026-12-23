@@ -1,11 +1,7 @@
 <div class="kot-slip">
   <div class="kot-slip-header">
-    <div class="kot-restaurant">{{ restaurantName }}</div>
-    @if (branchLabel) {
-      <div class="kot-branch">{{ branchLabel }}</div>
-    }
     <div class="kot-type-title">
-      {{ data.isSupplementary ? '*** SUPPLEMENTARY KOT ***' : '*** KITCHEN ORDER TICKET ***' }}
+      {{ data.isSupplementary ? '*** ADD-ON KOT ***' : '*** KOT ***' }}
     </div>
     @if (isParcel) {
       <div class="kot-parcel-box">
