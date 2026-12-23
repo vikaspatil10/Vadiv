@@ -14,6 +14,8 @@ const createOrderSchema = Joi.object({
     then: Joi.string().pattern(/^[a-f\d]{24}$/i).optional().allow(null, ''),
     otherwise: Joi.string().pattern(/^[a-f\d]{24}$/i).required(),
   }),
+  shareTable: Joi.boolean().optional().default(false),
+  shareLabel: Joi.string().trim().max(40).optional().allow(''),
   items: Joi.array().items(orderItemSchema).min(1).required(),
   idempotencyKey: Joi.string().optional(),
 });
@@ -45,7 +47,7 @@ const ORDER_STATUS_LIST = ['pending', 'accepted', 'preparing', 'ready', 'served'
 
 const listOrdersQuerySchema = Joi.object({
   page: Joi.number().integer().min(1).optional().default(1),
-  pageSize: Joi.number().integer().min(1).max(100).optional().default(20),
+  pageSize: Joi.number().integer().min(1).max(180).optional().default(60),
   orderType: Joi.string().valid('dine_in', 'parcel').optional(),
   tableId: Joi.string().pattern(/^[a-f\d]{24}$/i).optional(),
   status: Joi.string().custom((value, helpers) => {

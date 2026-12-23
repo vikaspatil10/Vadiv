@@ -73,6 +73,10 @@ const BASE_MENU_ITEMS = [
 ];
 
 const seed = async () => {
+  if (process.env.NODE_ENV === 'production' && process.env.ALLOW_PRODUCTION_SEED !== 'true') {
+    throw new Error('Refusing to run seed script in production. Set ALLOW_PRODUCTION_SEED=true only if intentional.');
+  }
+
   await mongoose.connect(config.db.uri);
   console.log('Connected to MongoDB');
 

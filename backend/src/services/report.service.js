@@ -158,9 +158,9 @@ const getPaymentMethods = async ({ branchId, from, to, tz }) => {
 
 const getCancelledOrders = async ({ branchId, from, to, tz }) => {
   const timeZone = resolveTimeZone(tz);
-  const createdAt = dateFilter(from, to, timeZone);
+  const cancelledAtRange = dateFilter(from, to, timeZone);
   const match = { branchId: toObjectId(branchId), status: 'cancelled' };
-  if (createdAt) match.createdAt = createdAt;
+  if (cancelledAtRange) match.cancelledAt = cancelledAtRange;
 
   const docs = await Order.find(match)
     .populate('tableId', 'tableNumber')
@@ -240,8 +240,9 @@ const generatePdf = async (reportType, data, { from, to, meta } = {}) => {
 
   doc.end();
 
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
     doc.on('end', () => resolve(Buffer.concat(chunks)));
+    doc.on('error', reject);
   });
 };
 

@@ -155,6 +155,7 @@ const findAll = async ({ role, isActive, branchId, excludeRoleNames, skip, pageS
 
   const [users, total] = await Promise.all([
     User.find(filter)
+      .select('-passwordHash -refreshTokens -tokenVersion -loginAttempts -lockUntil')
       .populate('role', 'name permissions')
       .populate('branchId', 'name code isActive')
       .populate('createdBy', 'name email')

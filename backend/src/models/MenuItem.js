@@ -38,6 +38,11 @@ const menuItemSchema = new mongoose.Schema(
       enum: ['exclusive', 'inclusive', 'none'],
       default: 'inclusive',
     },
+    parcelCharge: {
+      type: Number,
+      default: 0,
+      min: [0, 'Parcel charge cannot be negative'],
+    },
     isDeleted: { type: Boolean, default: false },
     deletedAt: { type: Date },
     createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },

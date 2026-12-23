@@ -64,6 +64,7 @@ export class MenuItemFormComponent {
       categoryId: [item?.categoryId?._id || item?.categoryId || '', Validators.required],
       description: [item?.description || '', Validators.maxLength(1000)],
       price: [item?.price ?? 0, [Validators.required, Validators.min(0)]],
+      parcelCharge: [item?.parcelCharge ?? 0, [Validators.min(0)]],
       gstType: [initialGstType, Validators.required],
       gstPercent: [{ value: initialGstPercent, disabled: initialGstType === 'none' }, [Validators.required, Validators.min(0), Validators.max(100)]],
       foodType: [item?.foodType || 'veg', Validators.required],
@@ -107,6 +108,12 @@ export class MenuItemFormComponent {
     const { gstPercent, gstType, ...item } = this.form.getRawValue();
     const resolvedType = gstType || 'exclusive';
     const gstRate = resolvedType === 'none' ? 0 : Number(gstPercent) / 100;
-    this.dialogRef.close({ ...item, gstType: resolvedType, gstRate, price: Number(item.price) });
+    this.dialogRef.close({
+      ...item,
+      gstType: resolvedType,
+      gstRate,
+      price: Number(item.price),
+      parcelCharge: Math.max(0, Number(item.parcelCharge) || 0),
+    });
   }
 }

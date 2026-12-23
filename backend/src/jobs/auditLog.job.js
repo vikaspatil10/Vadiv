@@ -27,8 +27,9 @@ try {
     logger.error('Audit log job failed', { jobId: job.id, error: err.message });
   });
 
-  // Test connection
+  // Test connection and recover automatically when Redis reconnects
   auditQueue.client.on('error', () => { directWrite = true; });
+  auditQueue.client.on('ready', () => { directWrite = false; });
 
   logger.info('Audit log queue initialized');
 } catch (err) {

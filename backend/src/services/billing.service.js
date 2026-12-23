@@ -2,12 +2,14 @@
 const billRepo = require('../repositories/bill.repository');
 const transactionRepo = require('../repositories/transaction.repository');
 const orderRepo = require('../repositories/order.repository');
+const menuItemRepo = require('../repositories/menuItem.repository');
 const tableRepo = require('../repositories/table.repository');
 const branchRepo = require('../repositories/branch.repository');
 const { generateInvoiceNumber } = require('../utils/invoiceNumber');
 const { emitToBranch } = require('../sockets/io');
 const { invalidateSummaryCache } = require('./dashboard.service');
 const { NotFoundError, ConflictError, ValidationError } = require('../utils/errors');
+const Bill = require('../models/Bill');
 const Setting = require('../models/Setting');
 
 const computeDiscountAmount = (grossTotal, discountType, discountValue, maxDiscountPct) => {
@@ -29,10 +31,42 @@ const getMaxDiscountPct = async (branchId) => {
 
 /**
  * Compute bill line items (merging duplicate menu items by summing quantity),
- * subtotal, GST breakdown, discount, and grand total from active order items.
+ * subtotal, GST breakdown, discount, independent parcel charges (parcel orders only), and grand total.
  */
-const buildBillFinancials = (activeItems, discountType = 'none', discountValue = 0, maxDiscountPct = 50) => {
+const isParcelOrder = (order, bill = null) =>
+  order?.orderType === 'parcel' || bill?.orderType === 'parcel';
+
+const hydrateMissingParcelCharges = async (activeItems, branchId) => {
+  const missingIds = [
+    ...new Set(
+      activeItems
+        .filter((i) => !i?.menuItemSnapshot || i.menuItemSnapshot.parcelCharge === undefined || i.menuItemSnapshot.parcelCharge === null)
+        .map((i) => i?.menuItemId?._id?.toString?.() || i?.menuItemId?.toString?.())
+        .filter(Boolean)
+    ),
+  ];
+  if (missingIds.length === 0) return activeItems;
+
+  const docs = await menuItemRepo.findByIds(missingIds, branchId);
+  const chargeMap = new Map(docs.map((d) => [d._id.toString(), Math.max(0, Number(d.parcelCharge) || 0)]));
+  return activeItems.map((i) => {
+    const snap = i.menuItemSnapshot || {};
+    if (snap.parcelCharge !== undefined && snap.parcelCharge !== null) return i;
+    const id = i?.menuItemId?._id?.toString?.() || i?.menuItemId?.toString?.();
+    if (!id || !chargeMap.has(id)) return i;
+    return { ...i, menuItemSnapshot: { ...snap, parcelCharge: chargeMap.get(id) } };
+  });
+};
+
+const buildBillFinancials = (
+  activeItems,
+  discountType = 'none',
+  discountValue = 0,
+  maxDiscountPct = 50,
+  orderType = 'dine_in'
+) => {
   const mergedMap = new Map();
+  let parcelCharges = 0;
 
   for (const item of activeItems) {
     const snap = item.menuItemSnapshot || {};
@@ -43,6 +77,12 @@ const buildBillFinancials = (activeItems, discountType = 'none', discountValue =
     const quantity = Number(item.quantity) || 0;
     const idKey = item.menuItemId?._id?.toString?.() || item.menuItemId?.toString?.() || '';
     const name = snap.name || 'Item';
+
+    // Parcel container charges are strictly excluded from menu price & GST and apply only on parcel orders
+    if (orderType === 'parcel') {
+      const unitParcelCharge = Math.max(0, Number(snap.parcelCharge) || 0);
+      parcelCharges += unitParcelCharge * quantity;
+    }
 
     // Convert inclusive price to taxable base unit price so Subtotal + GST = exact menu price (never added twice)
     const unitPrice = rawGstType === 'inclusive' && rawGstRate > 0
@@ -86,7 +126,7 @@ const buildBillFinancials = (activeItems, discountType = 'none', discountValue =
   const grossTotal = subtotal + totalGst;
   const cleanValue = discountType === 'none' ? 0 : Math.max(0, Number(discountValue) || 0);
   const discountAmount = computeDiscountAmount(grossTotal, discountType, cleanValue, maxDiscountPct);
-  const grandTotal = Math.max(0, grossTotal - discountAmount);
+  const grandTotal = Math.max(0, grossTotal - discountAmount) + parcelCharges;
 
   return {
     items,
@@ -95,6 +135,7 @@ const buildBillFinancials = (activeItems, discountType = 'none', discountValue =
     totalGst,
     discountValue: cleanValue,
     discountAmount,
+    parcelCharges,
     grandTotal,
   };
 };
@@ -133,11 +174,16 @@ const syncUnpaidBill = async (bill, order = null, updatedBy = null, branchId = n
   if (activeItems.length === 0) return bill;
 
   const maxDiscountPct = await getMaxDiscountPct(effectiveBranchId);
+  const orderType = isParcelOrder(sourceOrder, bill) ? 'parcel' : (sourceOrder.orderType || bill.orderType || 'dine_in');
+  const hydratedItems = orderType === 'parcel'
+    ? await hydrateMissingParcelCharges(activeItems, effectiveBranchId)
+    : activeItems;
   const financials = buildBillFinancials(
-    activeItems,
+    hydratedItems,
     bill.discountType || 'none',
     bill.discountValue || 0,
-    maxDiscountPct
+    maxDiscountPct,
+    orderType
   );
 
   const isSynced =
@@ -145,6 +191,7 @@ const syncUnpaidBill = async (bill, order = null, updatedBy = null, branchId = n
     Number(bill.subtotal) === financials.subtotal &&
     Number(bill.totalGst) === financials.totalGst &&
     Number(bill.discountAmount) === financials.discountAmount &&
+    Number(bill.parcelCharges || 0) === financials.parcelCharges &&
     Number(bill.grandTotal) === financials.grandTotal;
 
   if (isSynced) return bill;
@@ -156,6 +203,7 @@ const syncUnpaidBill = async (bill, order = null, updatedBy = null, branchId = n
     totalGst: financials.totalGst,
     discountValue: financials.discountValue,
     discountAmount: financials.discountAmount,
+    parcelCharges: financials.parcelCharges,
     grandTotal: financials.grandTotal,
   };
   if (updatedBy) updateSet.updatedBy = updatedBy;
@@ -193,14 +241,24 @@ const generateBill = async ({ orderId, discountType = 'none', discountValue = 0 
     throw new ValidationError('Order has no active items to bill', []);
   }
 
-  const financials = buildBillFinancials(activeItems, discountType, discountValue, maxDiscountPct);
+  const resolvedOrderType = isParcelOrder(order) ? 'parcel' : (order.orderType || 'dine_in');
+  const hydratedItems = resolvedOrderType === 'parcel'
+    ? await hydrateMissingParcelCharges(activeItems, branchId)
+    : activeItems;
+  const financials = buildBillFinancials(
+    hydratedItems,
+    discountType,
+    discountValue,
+    maxDiscountPct,
+    resolvedOrderType
+  );
   const invoiceNumber = await generateInvoiceNumber(branchId, branchCode);
 
   const billPayload = {
     branchId,
     invoiceNumber,
     orderId,
-    orderType: order.orderType || 'dine_in',
+    orderType: resolvedOrderType,
     tableId: order.tableId || null,
     items: financials.items,
     subtotal: financials.subtotal,
@@ -209,6 +267,7 @@ const generateBill = async ({ orderId, discountType = 'none', discountValue = 0 
     discountType,
     discountValue: financials.discountValue,
     discountAmount: financials.discountAmount,
+    parcelCharges: financials.parcelCharges,
     grandTotal: financials.grandTotal,
     status: 'unpaid',
     cancellationReason: undefined,
@@ -217,7 +276,13 @@ const generateBill = async ({ orderId, discountType = 'none', discountValue = 0 
   };
 
   if (existing && existing.status === 'cancelled') {
-    await billRepo.updateById(existing._id, { $set: billPayload }, branchId);
+    const cleanPayload = { ...billPayload };
+    delete cleanPayload.cancellationReason;
+    await billRepo.updateById(
+      existing._id,
+      { $set: cleanPayload, $unset: { cancellationReason: '' } },
+      branchId
+    );
     return billRepo.findById(existing._id, branchId);
   }
 
@@ -240,7 +305,8 @@ const updateDiscount = async (billId, { discountType = 'none', discountValue = 0
   const grossTotal = (Number(bill.subtotal) || 0) + (Number(bill.totalGst) || 0);
   const cleanValue = discountType === 'none' ? 0 : Math.max(0, Number(discountValue) || 0);
   const discountAmount = computeDiscountAmount(grossTotal, discountType, cleanValue, maxDiscountPct);
-  const grandTotal = Math.max(0, grossTotal - discountAmount);
+  const parcelCharges = Number(bill.parcelCharges) || 0;
+  const grandTotal = Math.max(0, grossTotal - discountAmount) + parcelCharges;
 
   await billRepo.updateById(
     billId,
@@ -288,13 +354,35 @@ const recordPayment = async (billId, { transactions }, recordedBy, branchId) => 
   await billRepo.updateById(billId, { $push: { transactions: { $each: txIds } } }, branchId);
 
   if (newSum + 0.01 >= bill.grandTotal) {
-    await billRepo.updateById(billId, { $set: { status: 'paid', updatedBy: recordedBy } }, branchId);
+    const transitioned = await Bill.findOneAndUpdate(
+      { _id: billId, branchId, status: 'unpaid' },
+      { $set: { status: 'paid', updatedBy: recordedBy } },
+      { new: true }
+    );
+    if (!transitioned) {
+      return billRepo.findById(billId, branchId);
+    }
 
     const orderId = bill.orderId?._id?.toString?.() || bill.orderId?.toString?.() || bill.orderId;
+    const completedAt = new Date();
+    const orderCreatedAt = bill.orderId?.createdAt ? new Date(bill.orderId.createdAt).getTime() : NaN;
+    let occupiedDurationMs;
+    if (!Number.isNaN(orderCreatedAt)) {
+      occupiedDurationMs = Math.max(0, completedAt.getTime() - orderCreatedAt);
+    } else {
+      const parentOrder = await orderRepo.findById(orderId, branchId);
+      if (parentOrder?.createdAt) {
+        occupiedDurationMs = Math.max(0, completedAt.getTime() - new Date(parentOrder.createdAt).getTime());
+      }
+    }
+    const orderCompleteSet = { status: 'completed', completedAt, updatedBy: recordedBy };
+    if (typeof occupiedDurationMs === 'number') {
+      orderCompleteSet.occupiedDurationMs = occupiedDurationMs;
+    }
     await orderRepo.updateById(
       orderId,
       {
-        $set: { status: 'completed', completedAt: new Date(), updatedBy: recordedBy },
+        $set: orderCompleteSet,
         $unset: { idempotencyKey: '' },
       },
       branchId
@@ -302,8 +390,11 @@ const recordPayment = async (billId, { transactions }, recordedBy, branchId) => 
 
     const tableId = bill.tableId?._id?.toString?.() || bill.tableId?.toString?.() || bill.tableId || null;
     if (tableId) {
-      await tableRepo.updateStatus(tableId, 'available', branchId);
-      emitToBranch(branchId, 'table:status_changed', { tableId, status: 'available' });
+      const activeOrders = await orderRepo.findActiveByTableId(tableId, branchId);
+      if (!activeOrders || activeOrders.length === 0) {
+        await tableRepo.updateStatus(tableId, 'available', branchId);
+        emitToBranch(branchId, 'table:status_changed', { tableId, status: 'available' });
+      }
     }
     invalidateSummaryCache(branchId);
     emitToBranch(branchId, 'order:status_changed', { orderId, status: 'completed', updatedAt: new Date() });
@@ -321,20 +412,28 @@ const cancelBill = async (billId, { reason }, userId, branchId) => {
     throw new ConflictError(`Cannot cancel a bill with status '${bill.status}'`);
   }
 
+  const existingTxCount = Array.isArray(bill.transactions) ? bill.transactions.length : 0;
+  if (existingTxCount > 0) {
+    throw new ConflictError('Cannot cancel a bill that already has recorded payment transactions');
+  }
+
   await billRepo.updateById(
     billId,
     { $set: { status: 'cancelled', cancellationReason: reason, updatedBy: userId } },
     branchId
   );
 
-  // Revert order to active KOT state
+  // Only reopen completed orders; do not regress already-accepted/preparing/ready/served orders back to pending
   const revertedOrderId = bill.orderId?._id?.toString?.() || bill.orderId?.toString?.() || bill.orderId;
-  await orderRepo.updateById(
-    revertedOrderId,
-    { $set: { status: 'pending', updatedBy: userId } },
-    branchId
-  );
-  emitToBranch(branchId, 'order:status_changed', { orderId: revertedOrderId, status: 'pending', updatedAt: new Date() });
+  const order = revertedOrderId ? await orderRepo.findById(revertedOrderId, branchId) : null;
+  if (order && order.status === 'completed') {
+    await orderRepo.updateById(
+      revertedOrderId,
+      { $set: { status: 'served', updatedBy: userId } },
+      branchId
+    );
+    emitToBranch(branchId, 'order:status_changed', { orderId: revertedOrderId, status: 'served', updatedAt: new Date() });
+  }
 
   return billRepo.findById(billId, branchId);
 };
@@ -345,6 +444,13 @@ const refundBill = async (billId, { refundAmount, refundReason }, userId, branch
 
   if (bill.status !== 'paid') {
     throw new ConflictError(`Cannot refund a bill with status '${bill.status}'`);
+  }
+
+  const amount = Number(refundAmount);
+  if (!Number.isFinite(amount) || amount <= 0 || amount > Number(bill.grandTotal) + 0.01) {
+    throw new ValidationError('Refund amount must be positive and cannot exceed the bill grand total', [
+      { field: 'refundAmount', message: `Refund cannot exceed ${bill.grandTotal}`, code: 'INVALID_REFUND_AMOUNT' },
+    ]);
   }
 
   await billRepo.updateById(
@@ -407,6 +513,7 @@ const getReceiptPayload = async (billId, branchId) => {
     discountType: bill.discountType,
     discountValue: bill.discountValue,
     discountAmount: bill.discountAmount,
+    parcelCharges: Number(bill.parcelCharges) || 0,
     grandTotal: bill.grandTotal,
     status: bill.status,
     transactions: bill.transactions,

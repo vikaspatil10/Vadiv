@@ -1,6 +1,8 @@
 'use strict';
+const mongoose = require('mongoose');
 const { Server } = require('socket.io');
 const { createAdapter } = require('@socket.io/redis-adapter');
+const Branch = require('../models/Branch');
 const { socketAuthMiddleware } = require('./auth.socket');
 const { registerOrderHandlers } = require('./handlers/order.handler');
 const { registerKdsHandlers } = require('./handlers/kds.handler');
@@ -100,10 +102,23 @@ const initSocketIO = (httpServer) => {
     logger.info('Socket connected', { userId, role, branchId, socketId: socket.id });
 
     if (role === 'super_admin') {
-      socket.on('branch:switch', ({ branchId: nextBranchId } = {}) => {
-        leaveBranchRooms(socket, socket.user.branchId, role);
-        socket.user.branchId = nextBranchId || null;
-        joinBranchRooms(socket, socket.user.branchId, role);
+      socket.on('branch:switch', async (payload = {}) => {
+        try {
+          const nextBranchId = payload?.branchId ? String(payload.branchId).trim() : null;
+          if (nextBranchId) {
+            if (!mongoose.Types.ObjectId.isValid(nextBranchId)) return;
+            const branch = await Branch.findOne({ _id: nextBranchId, isDeleted: false }).select('_id').lean();
+            if (!branch) return;
+          }
+          leaveBranchRooms(socket, socket.user.branchId, role);
+          for (const room of socket.rooms) {
+            if (room.startsWith('order:')) socket.leave(room);
+          }
+          socket.user.branchId = nextBranchId || null;
+          joinBranchRooms(socket, socket.user.branchId, role);
+        } catch (err) {
+          logger.warn('branch:switch failed', { error: err.message });
+        }
       });
     }
 

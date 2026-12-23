@@ -100,7 +100,7 @@ body {
   min-height: 32px;
   padding: 0 11px;
   font-size: 13px;
-  gap: 6px;
+  // gap: 6px;
 }
 
 .p-button.p-button-icon-only.p-button-sm {
@@ -215,12 +215,12 @@ body {
   text-transform: uppercase;
   letter-spacing: 0.3px;
 
-  &.pending   { background: #fff3e0; color: #e65100; }
+  &.pending   { background: #ffe3b6f0; color: #b25523; }
   &.accepted  { background: #e3f2fd; color: #1565c0; }
   &.preparing { background: #fce4ec; color: #880e4f; }
   &.ready     { background: #e8f5e9; color: #1b5e20; }
   &.served    { background: #f3e5f5; color: #4a148c; }
-  &.completed { background: #e0f2f1; color: #004d40; }
+  &.completed { background: #cce5e4; color: #004d40; }
   &.cancelled { background: #f3f4f6; color: #616161; }
   &.available { background: #e8f5e9; color: #1b5e20; }
   &.occupied  { background: #fff3e0; color: #e65100; }

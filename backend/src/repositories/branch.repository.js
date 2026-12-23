@@ -22,11 +22,11 @@ const findByCode = (code) =>
 const create = (data) => Branch.create(data);
 
 const updateById = (id, update) =>
-  Branch.findByIdAndUpdate(id, update, { new: true, runValidators: true });
+  Branch.findOneAndUpdate({ _id: id, isDeleted: false }, update, { new: true, runValidators: true });
 
 const softDelete = (id, deletedBy) =>
-  Branch.findByIdAndUpdate(
-    id,
+  Branch.findOneAndUpdate(
+    { _id: id, isDeleted: false },
     { $set: { isDeleted: true, isActive: false, deletedAt: new Date(), updatedBy: deletedBy } },
     { new: true }
   );

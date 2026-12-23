@@ -19,11 +19,15 @@
     </div>
 
     <nav class="sidenav-links" aria-label="Main navigation">
-      <!-- Waiter, Counter Staff & Admin (Primary POS view) -->
+      <!-- Waiter, Counter Staff & Admin (Primary POS views) -->
       @if (user()?.role === 'waiter' || isAdminOrCounter()) {
-        <a class="nav-item" routerLink="/orders" routerLinkActive="active-nav" (click)="closeMobileNav()">
+        <a class="nav-item" routerLink="/orders/new" routerLinkActive="active-nav" (click)="closeMobileNav()">
+          <i class="pi pi-objects-column nav-icon"></i>
+          <span class="nav-label">Tables</span>
+        </a>
+        <a class="nav-item" routerLink="/orders" routerLinkActive="active-nav" [routerLinkActiveOptions]="{ exact: true }" (click)="closeMobileNav()">
           <i class="pi pi-receipt nav-icon"></i>
-          <span class="nav-label">Orders</span>
+          <span class="nav-label">All Orders</span>
         </a>
       }
 
@@ -65,21 +69,13 @@
 
       <!-- All roles -->
       <a class="nav-item" routerLink="/tables" routerLinkActive="active-nav" (click)="closeMobileNav()">
-        <i class="pi pi-objects-column nav-icon"></i>
-        <span class="nav-label">Tables</span>
+        <i class="pi pi-plus-circle nav-icon"></i>
+        <span class="nav-label">Add Table</span>
       </a>
       <a class="nav-item" routerLink="/menu" routerLinkActive="active-nav" (click)="closeMobileNav()">
         <i class="pi pi-book nav-icon"></i>
         <span class="nav-label">Menu</span>
       </a>
-
-      <!-- Chef, Counter Staff & Admin -->
-      @if (user()?.role === 'chef' || isAdminOrCounter()) {
-        <a class="nav-item" routerLink="/kds" routerLinkActive="active-nav" (click)="closeMobileNav()">
-          <i class="pi pi-bell nav-icon"></i>
-          <span class="nav-label">Kitchen Display</span>
-        </a>
-      }
 
       <!-- Counter staff -->
       <!-- <ng-container *ngIf="user?.role === 'counter_staff' || isAdminOrSuper">
@@ -151,6 +147,10 @@
 
         <span class="user-label">{{ user()?.name }} ({{ user()?.role?.replace('_', ' ') | titlecase }})</span>
 
+        @if (user()?.role === 'waiter') {
+          <p-button icon="pi pi-home" size="small" [text]="true" styleClass="toolbar-icon-btn"
+            pTooltip="Tables" tooltipPosition="bottom" ariaLabel="Go to Tables" (onClick)="goToTables()"></p-button>
+        }
         @if (user()?.role !== 'chef') {
           <p-button icon="pi pi-print" size="small" [text]="true" styleClass="toolbar-icon-btn"
             pTooltip="Printer Setup" tooltipPosition="bottom" ariaLabel="Printer Setup" (onClick)="openPrinterSettings()"></p-button>

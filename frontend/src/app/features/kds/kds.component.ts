@@ -23,6 +23,7 @@ export class KdsComponent implements OnInit {
   private readonly http = inject(HttpClient);
   private readonly socketService = inject(SocketService);
   private readonly authService = inject(AuthService);
+  private audioCtx: AudioContext | null = null;
   private readonly dialog = inject(DialogService);
   private readonly destroyRef = inject(DestroyRef);
 
@@ -143,7 +144,13 @@ export class KdsComponent implements OnInit {
   private playSound(): void {
     if (localStorage.getItem('kds_sound') === 'off') return;
     try {
-      const ctx = new AudioContext();
+      if (!this.audioCtx || this.audioCtx.state === 'closed') {
+        this.audioCtx = new AudioContext();
+      }
+      const ctx = this.audioCtx;
+      if (ctx.state === 'suspended') {
+        ctx.resume().catch(() => { /* ignore autoplay restriction */ });
+      }
       const osc = ctx.createOscillator();
       osc.connect(ctx.destination);
       osc.frequency.value = 880;

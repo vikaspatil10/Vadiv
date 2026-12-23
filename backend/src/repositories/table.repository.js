@@ -1,11 +1,13 @@
 'use strict';
 const Table = require('../models/Table');
 
+const escapeRegex = (str) => String(str).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
 const findAll = async ({ branchId, status, section, skip, pageSize }) => {
   const filter = { branchId, isDeleted: false };
 
   if (status) filter.status = status;
-  if (section) filter.section = { $regex: section, $options: 'i' };
+  if (section) filter.section = { $regex: escapeRegex(section), $options: 'i' };
 
   const [tables, total] = await Promise.all([
     Table.find(filter)

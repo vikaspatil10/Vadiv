@@ -123,6 +123,7 @@ export class SocketService implements OnDestroy {
         },
         error: () => {
           this.refreshingSocketToken = false;
+          if (this.socket !== socket) return;
           this.authService.logout();
         },
       });

@@ -3,7 +3,7 @@ const mongoose = require('mongoose');
 
 const refreshTokenSchema = new mongoose.Schema(
   {
-    token: { type: String, required: true },   // stored as bcrypt hash
+    token: { type: String, required: true },   // stored as SHA-256 hash
     expiresAt: { type: Date, required: true },
   },
   { _id: false }
@@ -25,6 +25,7 @@ const userSchema = new mongoose.Schema(
     branchId: { type: mongoose.Schema.Types.ObjectId, ref: 'Branch', default: null },
     isActive: { type: Boolean, default: true },
     refreshTokens: [refreshTokenSchema],
+    tokenVersion: { type: Number, default: 0 },
     loginAttempts: { type: Number, default: 0 },
     lockUntil: { type: Date },
     createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
@@ -50,6 +51,7 @@ userSchema.set('toJSON', {
   transform: (_doc, ret) => {
     delete ret.passwordHash;
     delete ret.refreshTokens;
+    delete ret.tokenVersion;
     delete ret.loginAttempts;
     delete ret.lockUntil;
     return ret;

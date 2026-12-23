@@ -20,7 +20,12 @@ import { ConfirmDialogComponent } from '../../../shared/components/confirm-dialo
 import { KotPrintDialogComponent } from '../../../shared/components/kot-print-dialog/kot-print-dialog.component';
 import { LoadingSpinnerComponent } from '../../../shared/components/loading-spinner/loading-spinner.component';
 import { StatusBadgeComponent } from '../../../shared/components/status-badge/status-badge.component';
-import { formatElapsedTimer, getEarliestActiveOrderTime } from '../../../core/utils/table-timer.helper';
+import {
+  formatElapsedTimer,
+  getEarliestActiveOrderTime,
+  getOrderTimerDisplay,
+  isOrderTimerStopped,
+} from '../../../core/utils/table-timer.helper';
 
 interface CartItem {
   menuItemId: string;
@@ -76,6 +81,9 @@ export class OrderEntryComponent implements OnInit {
   readonly orderType = signal<'dine_in' | 'parcel'>('dine_in');
   readonly selectedTable = signal<any>(null);
   readonly activeOrder = signal<any>(null);
+  readonly tableActiveOrders = signal<any[]>([]);
+  readonly isSharingTable = signal(false);
+  readonly shareLabelInput = signal('');
   readonly cart = signal<CartItem[]>([]);
   readonly selectedCatId = signal('');
   readonly searchQ = signal('');
@@ -287,8 +295,10 @@ export class OrderEntryComponent implements OnInit {
         this.mobileView.set('menu');
         if (order.orderType !== 'parcel' && order.tableId) {
           this.selectedTable.set(order.tableId);
+          this.loadTableActiveOrders(order.tableId, order._id);
         } else {
           this.selectedTable.set(null);
+          this.tableActiveOrders.set([]);
         }
       },
       error: () => {
@@ -357,6 +367,9 @@ export class OrderEntryComponent implements OnInit {
   selectParcel(): void {
     this.orderType.set('parcel');
     this.selectedTable.set(null);
+    this.tableActiveOrders.set([]);
+    this.isSharingTable.set(false);
+    this.shareLabelInput.set('');
     this.cart.set([]);
     this.activeOrder.set(null);
     this.mobileView.set('menu');
@@ -371,16 +384,39 @@ export class OrderEntryComponent implements OnInit {
   selectTable(table: any): void {
     this.orderType.set('dine_in');
     this.selectedTable.set(table);
+    this.tableActiveOrders.set([]);
+    this.isSharingTable.set(false);
+    this.shareLabelInput.set('');
     this.cart.set([]);
     this.activeOrder.set(null);
     this.mobileView.set('menu');
     this.refreshActiveOrder(table);
   }
 
+  startSharedOrder(): void {
+    if (this.orderType() !== 'dine_in' || !this.selectedTable()) return;
+    this.isSharingTable.set(true);
+    this.activeOrder.set(null);
+    this.shareLabelInput.set('');
+    this.cart.set([]);
+    this.mobileView.set('menu');
+  }
+
+  switchTableOrder(order: any): void {
+    this.isSharingTable.set(false);
+    this.shareLabelInput.set('');
+    this.activeOrder.set(order);
+    this.cart.set([]);
+    this.mobileView.set('menu');
+  }
+
   backToTableSelection(): void {
     this.orderType.set('dine_in');
     this.selectedTable.set(null);
     this.activeOrder.set(null);
+    this.tableActiveOrders.set([]);
+    this.isSharingTable.set(false);
+    this.shareLabelInput.set('');
     this.cart.set([]);
     this.mobileView.set('menu');
     if (this.route.snapshot.queryParamMap.has('orderId')) {
@@ -388,14 +424,43 @@ export class OrderEntryComponent implements OnInit {
     }
   }
 
+  private loadTableActiveOrders(table: any, preferredOrderId?: string): void {
+    const tId = table?._id || table;
+    if (!tId) return;
+    this.orderService.getOrders({ tableId: tId, pageSize: '20' } as any, true).subscribe({
+      next: r => {
+        const orders: any[] = (r.data as any) || [];
+        if ((this.selectedTable()?._id || this.selectedTable()) !== tId) return;
+        const activeList = orders
+          .filter((o: any) => ACTIVE_STATUSES.includes(o.status))
+          .sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
+        this.tableActiveOrders.set(activeList);
+        if (preferredOrderId) {
+          const found = activeList.find(o => o._id === preferredOrderId);
+          if (found) this.activeOrder.set(found);
+        }
+      },
+      error: () => { /* ignore */ },
+    });
+  }
+
   private refreshActiveOrder(table: any): void {
-    this.orderService.getOrders({ tableId: table._id, pageSize: '10' } as any).subscribe({
+    this.orderService.getOrders({ tableId: table._id, pageSize: '20' } as any).subscribe({
       next: r => {
         const orders: any[] = (r.data as any) || [];
         if (this.selectedTable()?._id !== table._id) return;
-        this.activeOrder.set(orders.find((o: any) => ACTIVE_STATUSES.includes(o.status)) || null);
+        const activeList = orders
+          .filter((o: any) => ACTIVE_STATUSES.includes(o.status))
+          .sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
+        this.tableActiveOrders.set(activeList);
+        if (!this.isSharingTable()) {
+          this.activeOrder.set(activeList[0] || null);
+        }
       },
-      error: () => this.activeOrder.set(null),
+      error: () => {
+        this.tableActiveOrders.set([]);
+        this.activeOrder.set(null);
+      },
     });
   }
 
@@ -478,9 +543,12 @@ export class OrderEntryComponent implements OnInit {
     return formatElapsedTimer(table.occupiedSince, this.nowMs());
   }
 
+  isActiveTimerStopped(): boolean {
+    return isOrderTimerStopped(this.activeOrder());
+  }
+
   activeTableTimer(): string {
-    const start = this.activeOrder()?.createdAt || this.selectedTable()?.occupiedSince;
-    return formatElapsedTimer(start, this.nowMs());
+    return getOrderTimerDisplay(this.activeOrder(), this.nowMs(), this.selectedTable()?.occupiedSince);
   }
 
   addToCart(item: any): void {
@@ -599,15 +667,33 @@ export class OrderEntryComponent implements OnInit {
       const table = this.selectedTable();
       if (this.orderType() === 'dine_in' && table) {
         payload.tableId = table._id;
+        if (this.isSharingTable()) {
+          payload.shareTable = true;
+          const lbl = this.shareLabelInput().trim();
+          if (lbl) payload.shareLabel = lbl;
+        }
       }
 
       this.orderService.createOrder(payload).subscribe({
         next: (res: any) => {
+          const created = res.data;
+          const wasSharing = this.isSharingTable();
           this.cart.set([]);
-          this.activeOrder.set(res.data);
+          this.isSharingTable.set(false);
+          this.shareLabelInput.set('');
+          this.activeOrder.set(created);
+          if (this.orderType() === 'dine_in' && table && created) {
+            this.tableActiveOrders.update(list =>
+              list.some(o => o._id === created._id) ? list : [...list, created],
+            );
+          }
           this.placing.set(false);
           this.toast.success(
-            this.orderType() === 'parcel' ? 'Parcel order placed — KOT ready!' : 'Order placed — KOT ready!',
+            this.orderType() === 'parcel'
+              ? 'Parcel order placed — KOT ready!'
+              : wasSharing
+                ? `Shared bill ${created?.shareLabel || ''} placed — KOT ready!`
+                : 'Order placed — KOT ready!',
           );
           if (this.orderType() === 'dine_in' && table) {
             const startedAt = res.data?.createdAt || new Date().toISOString();

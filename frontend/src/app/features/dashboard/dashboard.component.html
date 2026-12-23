@@ -139,6 +139,10 @@
           <span class="mini-label">Cancelled Orders</span>
           <span class="mini-val" style="color:#6b7280">{{ cancelledOrders().length }}</span>
         </div>
+        <div class="mini-kpi" [title]="(summary()?.completedDineInCount || 0) + ' completed dine-in order(s) today'">
+          <span class="mini-label">Avg Table Time</span>
+          <span class="mini-val" style="color:#0f766e">{{ avgTableTimeDisplay() }}</span>
+        </div>
       </div>
 
       <!-- Charts Row -->
@@ -429,7 +433,7 @@
                   <td>{{ c.waiter }}</td>
                   <td>{{ c.cancelledBy }}</td>
                   <td>{{ c.reason }}</td>
-                  <td>{{ c.cancelledAt | date:'dd MMM, HH:mm' }}</td>
+                  <td>{{ c.cancelledAt | date:'dd MMM, h:mm a' }}</td>
                 </tr>
               </ng-template>
             </p-table>
@@ -456,7 +460,7 @@
                 <div class="live-order-num">{{ order.orderNumber }}</div>
                 <div class="live-order-meta">
                   {{ (order.orderType === 'parcel' || !order.tableId) ? 'PARCEL' : formatTableLabel(order.tableId) }}
-                  · {{ order.createdAt | date:'HH:mm' }}
+                  · {{ order.createdAt | date:'h:mm a' }}
                   @if (formatOrderTimer(order)) {
                     <span class="live-timer"><i class="pi pi-clock"></i> {{ formatOrderTimer(order) }}</span>
                   }

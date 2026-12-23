@@ -49,7 +49,7 @@ const authenticate = asyncHandler(async (req, _res, next) => {
 
   let decoded;
   try {
-    decoded = jwt.verify(token, config.jwt.accessSecret);
+    decoded = jwt.verify(token, config.jwt.accessSecret, { algorithms: ['HS256'] });
   } catch (err) {
     if (err.name === 'TokenExpiredError') {
       throw new AuthenticationError('Token has expired');
@@ -77,6 +77,10 @@ const authenticate = asyncHandler(async (req, _res, next) => {
 
   if (!user.isActive) {
     throw new AuthorizationError('Account is inactive');
+  }
+
+  if ((decoded.tv ?? 0) !== (user.tokenVersion ?? 0)) {
+    throw new AuthenticationError('Token has been revoked');
   }
 
   const roleName = user.role.name;

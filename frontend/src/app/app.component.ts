@@ -23,11 +23,11 @@ const ROUTE_TITLES: ReadonlyArray<readonly [string, string]> = [
   ['/branches', 'Branches'],
   ['/dashboard', 'Dashboard'],
   ['/settings', 'Settings'],
-  ['/orders/new', 'New Order'],
-  ['/orders', 'Orders'],
+  ['/orders/new', 'Tables'],
+  ['/orders', 'All Orders'],
   ['/kds', 'Kitchen'],
   ['/billing', 'Billing'],
-  ['/tables', 'Tables'],
+  ['/tables', 'Add Table'],
   ['/menu', 'Menu'],
   ['/users', 'Users'],
   ['/reports', 'Reports'],
@@ -126,6 +126,9 @@ export class AppComponent {
     });
   }
 
+  private branchReloadSeq = 0;
+  private originalShouldReuseRoute: typeof this.router.routeReuseStrategy.shouldReuseRoute | null = null;
+
   onBranchChange(branchId: string): void {
     this.authService.setActiveBranch(branchId);
     this.socketService.switchBranch(branchId);
@@ -133,12 +136,18 @@ export class AppComponent {
 
     const currentUrl = this.router.url;
     if (!currentUrl.startsWith('/branches')) {
-      const prevReuse = this.router.routeReuseStrategy.shouldReuseRoute;
+      const seq = ++this.branchReloadSeq;
+      if (!this.originalShouldReuseRoute) {
+        this.originalShouldReuseRoute = this.router.routeReuseStrategy.shouldReuseRoute.bind(this.router.routeReuseStrategy);
+      }
       this.router.routeReuseStrategy.shouldReuseRoute = () => false;
       this.router.onSameUrlNavigation = 'reload';
       this.router.navigateByUrl(currentUrl).finally(() => {
-        this.router.routeReuseStrategy.shouldReuseRoute = prevReuse;
-        this.router.onSameUrlNavigation = 'ignore';
+        if (this.branchReloadSeq === seq && this.originalShouldReuseRoute) {
+          this.router.routeReuseStrategy.shouldReuseRoute = this.originalShouldReuseRoute;
+          this.originalShouldReuseRoute = null;
+          this.router.onSameUrlNavigation = 'ignore';
+        }
       });
     }
   }
@@ -154,6 +163,28 @@ export class AppComponent {
 
   toggleMobileNav(): void { this.mobileNavOpen.update(v => !v); }
   closeMobileNav(): void { if (this.isMobile()) this.mobileNavOpen.set(false); }
+
+  goToTables(): void {
+    this.closeMobileNav();
+    const url = this.router.url.split('?')[0];
+    if (url === '/orders/new') {
+      const seq = ++this.branchReloadSeq;
+      if (!this.originalShouldReuseRoute) {
+        this.originalShouldReuseRoute = this.router.routeReuseStrategy.shouldReuseRoute.bind(this.router.routeReuseStrategy);
+      }
+      this.router.routeReuseStrategy.shouldReuseRoute = () => false;
+      this.router.onSameUrlNavigation = 'reload';
+      this.router.navigate(['/orders/new']).finally(() => {
+        if (this.branchReloadSeq === seq && this.originalShouldReuseRoute) {
+          this.router.routeReuseStrategy.shouldReuseRoute = this.originalShouldReuseRoute;
+          this.originalShouldReuseRoute = null;
+          this.router.onSameUrlNavigation = 'ignore';
+        }
+      });
+    } else {
+      this.router.navigate(['/orders/new']);
+    }
+  }
 
   openPrinterSettings(): void {
     this.closeMobileNav();

@@ -49,7 +49,7 @@ const findByIds = (ids, branchId) => {
   const filter = { _id: { $in: ids }, isDeleted: false };
   if (branchId) filter.branchId = branchId;
   return MenuItem.find(filter)
-    .select('name price gstRate gstType foodType available')
+    .select('name price gstRate gstType parcelCharge foodType available')
     .lean();
 };
 

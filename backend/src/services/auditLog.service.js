@@ -16,7 +16,9 @@ const log = (entry) => {
   } else {
     auditQueue.add(entry).catch((err) => {
       logger.warn('Audit queue add failed, falling back to direct write', { error: err.message });
-      auditLogRepo.create(entry).catch(() => {});
+      auditLogRepo.create(entry).catch((fallbackErr) => {
+        logger.error('Audit log fallback direct write failed', { error: fallbackErr.message });
+      });
     });
   }
 };

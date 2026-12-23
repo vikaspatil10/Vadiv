@@ -1,6 +1,6 @@
 import { Injectable, computed, effect, inject, signal } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
-import { BehaviorSubject, Observable, catchError } from 'rxjs';
+import { BehaviorSubject, EMPTY, Observable, catchError } from 'rxjs';
 import { environment } from '../../../environments/environment';
 
 export interface AppSettings {
@@ -53,7 +53,7 @@ export class AppSettingsService {
   /** Load settings from backend — call once on app init or branch switch */
   load(): void {
     this.http.get<any>(`${environment.apiUrl}/settings`).pipe(
-      catchError(() => []),
+      catchError(() => EMPTY),
     ).subscribe(res => {
       const list: any[] = res?.data || [];
       const get = (key: string, fallback: any) => {

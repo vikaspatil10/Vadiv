@@ -104,7 +104,7 @@
               <td style="font-family:monospace;font-size:12px;max-width:220px;color:#1565c0">{{ s.key }}</td>
               <td style="font-size:13px">{{ formatValue(s.value) }}</td>
               <td style="font-size:12px;color:#888">{{ s.description }}</td>
-              <td style="font-size:11px;color:#aaa;max-width:140px">{{ s.updatedAt | date:'short' }}</td>
+              <td style="font-size:11px;color:#aaa;max-width:140px">{{ s.updatedAt | date:'dd/MM/yyyy, h:mm a' }}</td>
             </tr>
           </ng-template>
         </p-table>
@@ -120,7 +120,7 @@
         <div class="mobile-row-card">
           <div class="mobile-row-head">
             <span style="font-family:monospace;font-size:12px;color:#1565c0;font-weight:600;word-break:break-all">{{ s.key }}</span>
-            <span style="font-size:11px;color:#9ca3af;white-space:nowrap">{{ s.updatedAt | date:'short' }}</span>
+            <span style="font-size:11px;color:#9ca3af;white-space:nowrap">{{ s.updatedAt | date:'dd/MM/yyyy, h:mm a' }}</span>
           </div>
           <div style="font-size:13.5px;font-weight:600;color:#111827">{{ formatValue(s.value) }}</div>
           @if (s.description) {

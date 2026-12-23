@@ -1,4 +1,5 @@
 'use strict';
+const mongoose = require('mongoose');
 const Order = require('../../models/Order');
 const logger = require('../../utils/logger');
 
@@ -7,9 +8,10 @@ const logger = require('../../utils/logger');
  * @param {import('socket.io').Socket} socket
  */
 const registerOrderHandlers = (socket) => {
-  socket.on('order:subscribe', async ({ orderId }) => {
+  socket.on('order:subscribe', async (payload = {}) => {
+    const orderId = payload?.orderId;
     try {
-      if (!socket.user.branchId) return;
+      if (!socket.user.branchId || !orderId || !mongoose.Types.ObjectId.isValid(orderId)) return;
       const order = await Order.findOne({ _id: orderId, branchId: socket.user.branchId }).select('_id').lean();
       if (!order) return;
       socket.join(`order:${orderId}`);
@@ -19,8 +21,11 @@ const registerOrderHandlers = (socket) => {
     }
   });
 
-  socket.on('order:unsubscribe', ({ orderId }) => {
-    socket.leave(`order:${orderId}`);
+  socket.on('order:unsubscribe', (payload = {}) => {
+    const orderId = payload?.orderId;
+    if (orderId && mongoose.Types.ObjectId.isValid(orderId)) {
+      socket.leave(`order:${orderId}`);
+    }
   });
 };
 

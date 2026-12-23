@@ -5,6 +5,8 @@ export const errorInterceptor: HttpInterceptorFn = (req, next) =>
   next(req).pipe(
     catchError((err: HttpErrorResponse) => {
       const message = err.error?.message || err.message || 'An unexpected error occurred';
-      return throwError(() => ({ ...err, userMessage: message }));
+      // Attach userMessage directly so `err instanceof HttpErrorResponse` remains true
+      const enriched = Object.assign(err, { userMessage: message });
+      return throwError(() => enriched);
     }),
   );

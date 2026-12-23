@@ -52,6 +52,7 @@ export class BillingGenerateComponent implements OnInit {
   readonly loading = signal(true);
   readonly errorMsg = signal('');
   readonly paying = signal(false);
+  readonly showPartialAmount = signal(false);
   readonly applyingDiscount = signal(false);
   readonly printing = signal(false);
 
@@ -67,10 +68,39 @@ export class BillingGenerateComponent implements OnInit {
   ]);
 
   readonly paymentMethods = [
-    { label: '💵 Cash', value: 'cash' },
-    { label: '💳 Card', value: 'card' },
-    { label: '📱 UPI', value: 'upi' },
+    { label: 'UPI', value: 'upi', icon: 'pi pi-qrcode' },
+    { label: 'Cash', value: 'cash', icon: 'pi pi-money-bill' },
+    { label: 'Card', value: 'card', icon: 'pi pi-credit-card' },
   ];
+
+  selectPaymentMethod(method: string): void {
+    this.payForm.patchValue({ method });
+  }
+
+  togglePartialAmount(): void {
+    const next = !this.showPartialAmount();
+    this.showPartialAmount.set(next);
+    if (!next) this.fillFullAmount();
+  }
+
+  fillFullAmount(): void {
+    const total = Number(this.bill()?.grandTotal) || 0;
+    this.payForm.patchValue({ amount: Number(total.toFixed(2)) });
+  }
+
+  get enteredAmount(): number {
+    return Number(this.payForm.get('amount')?.value) || 0;
+  }
+
+  get paymentDiff(): number {
+    const total = Number(this.bill()?.grandTotal) || 0;
+    return this.enteredAmount - total;
+  }
+
+  get selectedMethodLabel(): string {
+    const val = this.payForm.get('method')?.value;
+    return this.paymentMethods.find(m => m.value === val)?.label || 'Cash';
+  }
 
   readonly discountForm: FormGroup = this.fb.group({
     discountType: ['none'],
@@ -78,7 +108,7 @@ export class BillingGenerateComponent implements OnInit {
   });
 
   readonly payForm: FormGroup = this.fb.group({
-    method: ['cash', Validators.required],
+    method: ['upi', Validators.required],
     amount: [null, [Validators.required, Validators.min(0.01)]],
   });
 
@@ -107,7 +137,14 @@ export class BillingGenerateComponent implements OnInit {
           this.autoGenerateBill();
         }
       },
-      error: () => this.autoGenerateBill(),
+      error: err => {
+        if (err?.status === 404) {
+          this.autoGenerateBill();
+        } else {
+          this.loading.set(false);
+          this.errorMsg.set(err?.userMessage || err?.error?.message || 'Could not load bill for this order.');
+        }
+      },
     });
   }
 
@@ -131,7 +168,8 @@ export class BillingGenerateComponent implements OnInit {
         discountType: bill.discountType || 'none',
         discountValue: bill.discountValue || 0,
       });
-      this.payForm.patchValue({ amount: bill.grandTotal });
+      this.payForm.patchValue({ amount: Number((Number(bill.grandTotal) || 0).toFixed(2)) });
+      this.showPartialAmount.set(false);
     }
   }
 

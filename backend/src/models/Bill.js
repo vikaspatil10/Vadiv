@@ -61,6 +61,7 @@ const billSchema = new mongoose.Schema(
     },
     discountValue: { type: Number, default: 0, min: 0 },
     discountAmount: { type: Number, default: 0, min: 0 },
+    parcelCharges: { type: Number, default: 0, min: 0 },
     grandTotal: { type: Number, required: true, min: 0 },
     status: {
       type: String,

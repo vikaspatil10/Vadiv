@@ -112,7 +112,7 @@ export const routes: Routes = [
   },
   {
     path: '403',
-    loadComponent: () => import('./features/auth/login/login.component').then(m => m.LoginComponent),
+    loadComponent: () => import('./shared/components/forbidden/forbidden.component').then(m => m.ForbiddenComponent),
   },
   { path: '**', redirectTo: '/orders' },
 ];

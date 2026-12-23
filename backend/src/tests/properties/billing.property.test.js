@@ -131,6 +131,7 @@ describe('Unpaid Bill Sync With Updated Order Items', () => {
               name: fc.constantFrom('Mataka Dahi', 'Lasoon Fry Combo', 'Water Bottle'),
               price: fc.nat({ max: 10000 }),
               gstRate: fc.constantFrom(0, 0.05, 0.12, 0.18),
+              gstType: fc.constant('exclusive'),
             }),
           }),
           { minLength: 1, maxLength: 15 }
@@ -150,7 +151,13 @@ describe('Unpaid Bill Sync With Updated Order Items', () => {
             50
           );
 
-          expect(result.items).toHaveLength(activeItems.length);
+          const expectedMergedCount = new Set(
+            activeItems.map(
+              (item) => `${item.menuItemId}|${item.menuItemSnapshot.price}|${item.menuItemSnapshot.gstRate}|exclusive`
+            )
+          ).size;
+
+          expect(result.items).toHaveLength(expectedMergedCount);
           expect(Math.abs(result.grandTotal - expectedGrand)).toBeLessThan(0.001);
         }
       )

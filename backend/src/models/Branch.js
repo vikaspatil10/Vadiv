@@ -28,7 +28,6 @@ const branchSchema = new mongoose.Schema(
   { timestamps: true, versionKey: false }
 );
 
-branchSchema.index({ code: 1 }, { unique: true });
 branchSchema.index({ isActive: 1, isDeleted: 1 });
 
 const Branch = mongoose.model('Branch', branchSchema);

@@ -24,6 +24,15 @@ const setCached = (map, key, value) => {
   map.set(key, { value, expiresAt: Date.now() + SOCKET_AUTH_CACHE_TTL_MS });
 };
 
+const invalidateSocketUser = (userId) => {
+  if (userId) socketUserCache.delete(String(userId));
+};
+
+const invalidateSocketBranch = (branchId) => {
+  if (branchId) socketBranchCache.delete(String(branchId));
+  socketUserCache.clear();
+};
+
 /**
  * Socket.IO JWT handshake middleware.
  * Verifies the access token and checks live user/role/branch status.
@@ -35,7 +44,7 @@ const socketAuthMiddleware = async (socket, next) => {
   }
 
   try {
-    const decoded = jwt.verify(token, config.jwt.accessSecret);
+    const decoded = jwt.verify(token, config.jwt.accessSecret, { algorithms: ['HS256'] });
     const userId = String(decoded.id);
 
     let user = getCached(socketUserCache, userId);
@@ -51,6 +60,10 @@ const socketAuthMiddleware = async (socket, next) => {
 
     if (!user || !user.role || !user.isActive) {
       return next(new Error('Authentication error: account inactive or not found'));
+    }
+
+    if ((decoded.tv ?? 0) !== (user.tokenVersion ?? 0)) {
+      return next(new Error('Authentication error: token revoked'));
     }
 
     const roleName = user.role.name;
@@ -86,4 +99,4 @@ const socketAuthMiddleware = async (socket, next) => {
   }
 };
 
-module.exports = { socketAuthMiddleware };
+module.exports = { socketAuthMiddleware, invalidateSocketUser, invalidateSocketBranch };

@@ -1,5 +1,6 @@
 'use strict';
 const tableRepo = require('../repositories/table.repository');
+const orderRepo = require('../repositories/order.repository');
 const { emitToBranch } = require('../sockets/io');
 const { NotFoundError, ConflictError } = require('../utils/errors');
 const { parsePagination } = require('../utils/pagination');
@@ -62,6 +63,11 @@ const updateTable = async (id, updates, updatedBy, branchId) => {
 const softDeleteTable = async (id, deletedBy, branchId) => {
   const table = await tableRepo.findById(id, branchId);
   if (!table) throw new NotFoundError('Table');
+
+  const activeOrders = await orderRepo.findActiveByTableId(id, branchId);
+  if (activeOrders && activeOrders.length > 0) {
+    throw new ConflictError('Cannot delete a table with active orders');
+  }
 
   const deleted = await tableRepo.softDelete(id, deletedBy, branchId);
   if (!deleted) throw new NotFoundError('Table');

@@ -1,0 +1,15 @@
+.env
+.env.*
+!.env.example
+node_modules
+logs
+uploads
+data
+.git
+.gitignore
+.claude
+src/tests
+coverage
+*.log
+Dockerfile
+.dockerignore

@@ -44,6 +44,41 @@
         styleClass="filter-select type-select"
         ariaLabel="Filter by order type" />
 
+      <p-select
+        [ngModel]="datePreset()"
+        (ngModelChange)="setDatePreset($event)"
+        [options]="datePresetOptions"
+        optionLabel="label"
+        optionValue="value"
+        size="small"
+        appendTo="body"
+        styleClass="filter-select date-select"
+        ariaLabel="Filter by date" />
+
+      @if (datePreset() === 'custom') {
+        <div class="custom-date-group">
+          <label class="date-input-wrap" title="From date">
+            <span>From</span>
+            <input
+              type="date"
+              class="date-input"
+              [ngModel]="customFromDate()"
+              (ngModelChange)="onCustomFromChange($event)"
+              aria-label="From date" />
+          </label>
+          <label class="date-input-wrap" title="To date">
+            <span>To</span>
+            <input
+              type="date"
+              class="date-input"
+              [ngModel]="customToDate()"
+              [min]="customFromDate()"
+              (ngModelChange)="onCustomToChange($event)"
+              aria-label="To date" />
+          </label>
+        </div>
+      }
+
       @if (activeFilterCount() > 0) {
         <p-button
           label="Reset"
@@ -72,12 +107,7 @@
 
           <div class="order-card-header">
             <span class="order-num">{{ order.orderNumber }}</span>
-             @if (isActiveOrder(order) && formatOrderTimer(order)) {
-              <span class="order-timer-pill" title="Occupied time">
-                <i class="pi pi-clock"></i>
-                {{ formatOrderTimer(order) }}
-              </span>
-            }
+           
             <div class="order-target">
               @if (order.orderType === 'parcel' || !order.tableId) {
                 <app-status-badge status="parcel"></app-status-badge>
@@ -85,6 +115,9 @@
                 <span class="table-tag">
                   <i class="pi pi-objects-column table-icon"></i>
                   <span>{{ formatTableLabel(order.tableId) }}</span>
+                  @if (order.shareLabel) {
+                    <span class="share-pill">{{ order.shareLabel }}</span>
+                  }
                 </span>
               }
             </div>
@@ -104,25 +137,47 @@
           </div>
 
           <div class="order-actions">
-            @if (canEditOrder(order)) {
-              <p-button [label]="isActiveOrder(order) ? 'Add Items' : 'Edit Order'"
-                [icon]="isActiveOrder(order) ? 'pi pi-plus-circle' : 'pi pi-pencil'" size="small" [outlined]="true"
+            @if (!isActiveOrder(order) && canEditOrder(order)) {
+              <p-button
+                icon="pi pi-pencil"
+                size="small" [outlined]="true"
+                pTooltip="Edit Order"
+                tooltipPosition="top"
+                ariaLabel="Edit Order"
+                label="Edit"
                 (onClick)="openOrder(order); $event.stopPropagation()" />
             }
 
             @if (canPrintKot() && order.status !== 'cancelled') {
-              <p-button label="Print KOT" icon="pi pi-print" size="small" [outlined]="true"
+              <p-button
+                icon="pi pi-print"
+                size="small" [outlined]="true"
+                pTooltip="Print KOT"
+                tooltipPosition="top"
+                ariaLabel="Print KOT"
+                label="KOT"
                 (onClick)="printKot(order, $event)" />
             }
 
             @if (canBill() && order.status !== 'cancelled') {
-              <p-button label="Bill" icon="pi pi-receipt" size="small"
+              <p-button
+                icon="pi pi-receipt"
+                size="small"
+                pTooltip="Bill"
+                label="Bill"
+                tooltipPosition="top"
+                ariaLabel="Bill"
                 (onClick)="generateBill(order, $event)" />
             }
 
             @if (canCancel(order)) {
-              <p-button [label]="cancellingId() === order._id ? 'Cancelling…' : 'Cancel'" icon="pi pi-times"
+              <p-button
+                icon="pi pi-times"
                 size="small" severity="danger" [outlined]="true"
+                [pTooltip]="cancellingId() === order._id ? 'Cancelling…' : 'Cancel Order'"
+                tooltipPosition="top"
+                ariaLabel="Cancel Order"
+                label="Cancel"
                 [loading]="cancellingId() === order._id"
                 [disabled]="cancellingId() === order._id"
                 (onClick)="cancelOrder(order, $event)" />
@@ -131,16 +186,27 @@
 
           <div class="order-card-footer">
             <app-status-badge [status]="order.status"></app-status-badge>
+             @if (formatOrderTimer(order)) {
+              <span
+                class="order-timer-pill"
+                [title]="isActiveOrder(order) ? 'Live occupied time' : 'Saved duration'">
+                <i class="pi" [class.pi-clock]="isActiveOrder(order)" [class.pi-check-circle]="!isActiveOrder(order)"></i>
+                {{ formatOrderTimer(order) }}
+              </span>
+            }
+          
            
-            <span class="meta-item">
+          </div>
+           <div class="order-card-Details">
+              <span class="meta-item">
               <i class="pi pi-user"></i>
               {{ order.waiterId?.name || 'Staff' }}
             </span>
-            <span class="meta-item">
+             <span class="meta-item">
               <i class="pi pi-clock"></i>
-              {{ order.createdAt | date:'HH:mm' }}
+              {{ order.createdAt | date:'dd MMM, h:mm a' }}
             </span>
-          </div>
+           </div>
         </p-card>
       }
     </div>
@@ -149,6 +215,18 @@
       <div class="empty-orders">
         <i class="pi pi-receipt"></i>
         <p>No orders found</p>
+      </div>
+    } @else if (totalRecords() > 0) {
+      <div class="orders-paginator-wrap">
+        <p-paginator
+          [first]="(page() - 1) * pageSize()"
+          [rows]="pageSize()"
+          [totalRecords]="totalRecords()"
+          [rowsPerPageOptions]="[60, 120, 180]"
+          dropdownAppendTo="body"
+          [showCurrentPageReport]="true"
+          currentPageReportTemplate="Showing {first}–{last} of {totalRecords} orders"
+          (onPageChange)="onPageChange($event)" />
       </div>
     }
   }

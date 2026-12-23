@@ -50,6 +50,7 @@ export class BillComponent implements OnInit {
 
   readonly bill = signal<any>(null);
   readonly paying = signal(false);
+  readonly showPartialAmount = signal(false);
   readonly printing = signal(false);
   readonly paymentSummary = computed(() => getBillPaymentDetails(this.bill()));
   readonly restaurantName = this.appSettings.restaurantName;
@@ -59,13 +60,42 @@ export class BillComponent implements OnInit {
   readonly branchGstNumber = computed(() => this.appSettings.settings().gstNumber || this.bill()?.branchId?.gstNumber || '');
   readonly branchFoodLicense = computed(() => this.appSettings.settings().foodLicenseNumber || '');
   readonly paymentMethods = [
-    { label: 'Cash', value: 'cash' },
-    { label: 'Card', value: 'card' },
-    { label: 'UPI', value: 'upi' },
+    { label: 'UPI', value: 'upi', icon: 'pi pi-qrcode' },
+    { label: 'Cash', value: 'cash', icon: 'pi pi-money-bill' },
+    { label: 'Card', value: 'card', icon: 'pi pi-credit-card' },
   ];
 
+  selectPaymentMethod(method: string): void {
+    this.payForm.patchValue({ method });
+  }
+
+  togglePartialAmount(): void {
+    const next = !this.showPartialAmount();
+    this.showPartialAmount.set(next);
+    if (!next) this.fillFullAmount();
+  }
+
+  fillFullAmount(): void {
+    const total = Number(this.bill()?.grandTotal) || 0;
+    this.payForm.patchValue({ amount: Number(total.toFixed(2)) });
+  }
+
+  get enteredAmount(): number {
+    return Number(this.payForm.get('amount')?.value) || 0;
+  }
+
+  get paymentDiff(): number {
+    const total = Number(this.bill()?.grandTotal) || 0;
+    return this.enteredAmount - total;
+  }
+
+  get selectedMethodLabel(): string {
+    const val = this.payForm.get('method')?.value;
+    return this.paymentMethods.find(m => m.value === val)?.label || 'Cash';
+  }
+
   readonly payForm: FormGroup = this.fb.group({
-    method: ['cash', Validators.required],
+    method: ['upi', Validators.required],
     amount: [null, [Validators.required, Validators.min(0.01)]],
   });
 
@@ -79,8 +109,17 @@ export class BillComponent implements OnInit {
   }
 
   loadBill(id: string): void {
-    this.billingService.getBill(id).subscribe(res => {
-      this.bill.set(res.data);
+    this.billingService.getBill(id).subscribe({
+      next: res => {
+        this.bill.set(res.data);
+        const total = Number((res.data as any)?.grandTotal) || 0;
+        if (this.payForm.get('amount')?.value == null) {
+          this.payForm.patchValue({ amount: Number(total.toFixed(2)) });
+        }
+      },
+      error: err => {
+        this.toast.error(err?.userMessage || 'Failed to load bill');
+      },
     });
   }
 

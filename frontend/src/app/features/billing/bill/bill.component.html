@@ -56,6 +56,9 @@
           @if (b.discountAmount > 0) {
             <div>Discount: -{{ currencySymbol() }}{{ b.discountAmount | number:'1.2-2' }}</div>
           }
+          @if (b.parcelCharges > 0) {
+            <div>Container Charges: {{ currencySymbol() }}{{ b.parcelCharges | number:'1.2-2' }}</div>
+          }
           <div class="bill-grand-total">Grand Total: {{ currencySymbol() }}{{ b.grandTotal | number:'1.2-2' }}</div>
           @if (b.status === 'paid') {
             <div class="paid-bottom-block">
@@ -79,20 +82,63 @@
 
       @if (b.status === 'unpaid') {
         <div class="no-print pay-section">
-          <form [formGroup]="payForm" (ngSubmit)="pay()">
-            <div class="pay-row">
-              <div class="p-field pay-field">
-                <label class="p-field-label" for="bill-pay-method">Method</label>
-                <p-select inputId="bill-pay-method" formControlName="method"
-                  [options]="paymentMethods" optionLabel="label" optionValue="value" size="small" [fluid]="true"></p-select>
-              </div>
-              <div class="p-field pay-field">
-                <label class="p-field-label" for="bill-pay-amount">Amount</label>
-                <input id="bill-pay-amount" pInputText pSize="small" type="number" formControlName="amount" class="p-input-full">
-              </div>
-              <p-button [label]="paying() ? 'Processing…' : 'Pay'" type="submit" size="small"
-                [loading]="paying()" [disabled]="payForm.invalid || paying()" styleClass="pay-btn"></p-button>
+          <form [formGroup]="payForm" (ngSubmit)="pay()" style="display:flex;flex-direction:column;gap:8px">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+              <strong style="font-size:14px">Collect Payment</strong>
+              <!-- <button type="button" (click)="togglePartialAmount()"
+                style="border:none;background:transparent;color:#64748b;font-size:12px;font-weight:600;cursor:pointer;text-decoration:underline;padding:0">
+                {{ showPartialAmount() ? 'Pay full amount' : 'Split / partial payment' }}
+              </button> -->
             </div>
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
+              <div style="display:inline-flex;gap:6px;flex-wrap:wrap" role="radiogroup" aria-label="Payment method">
+                @for (pm of paymentMethods; track pm.value) {
+                  <button
+                    type="button"
+                    role="radio"
+                    [attr.aria-checked]="payForm.get('method')?.value === pm.value"
+                    (click)="selectPaymentMethod(pm.value)"
+                    [style]="{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '5px',
+                      padding: '6px 12px',
+                      borderRadius: '7px',
+                      fontWeight: '600',
+                      fontSize: '13px',
+                      cursor: 'pointer',
+                      border: payForm.get('method')?.value === pm.value ? '1.5px solid #1565c0' : '1.5px solid #d1d5db',
+                      background: payForm.get('method')?.value === pm.value ? '#e3f2fd' : '#fff',
+                      color: payForm.get('method')?.value === pm.value ? '#0d47a1' : '#374151'
+                    }">
+                    <i [class]="pm.icon"></i>
+                    <span>{{ pm.label }}</span>
+                  </button>
+                }
+              </div>
+              <p-button [label]="paying() ? 'Processing…' : ('Collect ' + currencySymbol() + ((showPartialAmount() ? enteredAmount : b.grandTotal) | number:'1.2-2'))"
+                icon="pi pi-check" type="submit" size="small" [loading]="paying()" [disabled]="payForm.invalid || paying()" styleClass="pay-btn"></p-button>
+            </div>
+            <!-- @if (showPartialAmount()) {
+              <div style="padding:7px 9px;border-radius:7px;background:#f8fafc;border:1px dashed #cbd5e1;display:flex;flex-direction:column;gap:4px">
+                <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+                  <label class="p-field-label" for="bill-pay-amount">Partial amount</label>
+                  <div style="display:inline-flex;align-items:center;border:1px solid #cbd5e1;border-radius:6px;overflow:hidden;background:#fff;width:130px">
+                    @if (currencySymbol()) {
+                      <span style="padding:4px 7px;background:#f1f5f9;border-right:1px solid #e2e8f0;font-size:13px;font-weight:700">{{ currencySymbol() }}</span>
+                    }
+                    <input id="bill-pay-amount" type="number" step="0.01" min="0.01" formControlName="amount"
+                      style="flex:1;border:none;outline:none;padding:4px 7px;font-size:13.5px;font-weight:700;min-width:0" placeholder="0.00">
+                  </div>
+                  @if (paymentDiff < -0.01) {
+                    <span style="font-size:12px;font-weight:600;color:#b45309">Remaining unpaid: {{ currencySymbol() }}{{ (-paymentDiff) | number:'1.2-2' }}</span>
+                  } @else if (paymentDiff > 0.01) {
+                    <span style="font-size:12px;font-weight:600;color:#0369a1">Change: {{ currencySymbol() }}{{ paymentDiff | number:'1.2-2' }}</span>
+                  }
+                </div>
+                <span style="font-size:11.5px;color:#64748b">To reduce the bill total, use Discount above. This only splits a payment across Cash / UPI / Card.</span>
+              </div>
+            } -->
           </form>
         </div>
       }

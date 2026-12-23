@@ -1,5 +1,6 @@
 'use strict';
 const crypto = require('crypto');
+const fs = require('fs');
 const multer = require('multer');
 const menuItemRepo = require('../repositories/menuItem.repository');
 const menuCategoryRepo = require('../repositories/menuCategory.repository');
@@ -127,8 +128,38 @@ const softDeleteItem = async (id, deletedBy, branchId) => {
   return menuItemRepo.softDelete(id, deletedBy, branchId);
 };
 
+const hasValidImageSignature = (filePath) => {
+  const fd = fs.openSync(filePath, 'r');
+  try {
+    const header = Buffer.alloc(12);
+    const bytesRead = fs.readSync(fd, header, 0, 12, 0);
+    if (bytesRead < 3) return false;
+    // JPEG: FF D8 FF
+    if (header[0] === 0xff && header[1] === 0xd8 && header[2] === 0xff) return true;
+    // PNG: 89 50 4E 47 0D 0A 1A 0A
+    if (
+      bytesRead >= 8 &&
+      header[0] === 0x89 && header[1] === 0x50 && header[2] === 0x4e && header[3] === 0x47 &&
+      header[4] === 0x0d && header[5] === 0x0a && header[6] === 0x1a && header[7] === 0x0a
+    ) return true;
+    // WebP: RIFF....WEBP
+    if (
+      bytesRead >= 12 &&
+      header.toString('ascii', 0, 4) === 'RIFF' &&
+      header.toString('ascii', 8, 12) === 'WEBP'
+    ) return true;
+    return false;
+  } finally {
+    fs.closeSync(fd);
+  }
+};
+
 const uploadImage = (file) => {
   if (!file) throw new ValidationError('No image file provided');
+  if (!hasValidImageSignature(file.path)) {
+    fs.unlink(file.path, () => {});
+    throw new ValidationError('Uploaded file content is not a valid JPEG, PNG, or WebP image');
+  }
   const imageUrl = `/uploads/${file.filename}`;
   return { imageUrl };
 };

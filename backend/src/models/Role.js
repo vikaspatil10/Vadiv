@@ -16,7 +16,5 @@ const roleSchema = new mongoose.Schema(
   { timestamps: true, versionKey: false }
 );
 
-roleSchema.index({ name: 1 }, { unique: true });
-
 const Role = mongoose.model('Role', roleSchema);
 module.exports = Role;

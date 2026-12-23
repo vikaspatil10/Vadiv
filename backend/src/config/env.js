@@ -42,13 +42,17 @@ if (envVars.NODE_ENV === 'production') {
   }
 }
 
-const allowedOrigins = [...new Set([
-  ...envVars.ALLOWED_ORIGINS.split(',').map((origin) => origin.trim()).filter(Boolean),
-  'https://vampune.vercel.app',
-  'https://localhost',
-  'http://localhost',
-  'capacitor://localhost',
-])];
+const allowedOrigins = [...new Set(
+  envVars.ALLOWED_ORIGINS.split(',').map((origin) => origin.trim()).filter(Boolean)
+)];
+
+// In non-production, also allow dev localhost/LAN and Capacitor mobile origins.
+// In production, explicitly list every allowed origin in ALLOWED_ORIGINS (including https://localhost or capacitor://localhost if using the Android app).
+if (envVars.NODE_ENV !== 'production') {
+  for (const devOrigin of ['https://localhost', 'http://localhost', 'capacitor://localhost']) {
+    if (!allowedOrigins.includes(devOrigin)) allowedOrigins.push(devOrigin);
+  }
+}
 
 const DEV_LAN_ORIGIN_RE = /^https?:\/\/(localhost|127\.0\.0\.1|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+)(:\d+)?$/i;
 

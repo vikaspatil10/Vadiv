@@ -8,7 +8,15 @@
 
 param(
     [string]$PrinterName = "RP326-POS80",
-    [int]$Port = 9100
+    [int]$Port = 9100,
+    [string[]]$AllowedOrigins = @(
+        "http://localhost:4200",
+        "http://127.0.0.1:4200",
+        "https://localhost",
+        "capacitor://localhost",
+        "https://vadiv.vercel.app"
+    ),
+    [string]$AuthToken = ""
 )
 
 Add-Type -TypeDefinition @"
@@ -82,18 +90,45 @@ try {
         $req = $context.Request
         $res = $context.Response
 
-        $res.Headers.Add("Access-Control-Allow-Origin", "*")
+        $origin = $req.Headers["Origin"]
+        if ($origin -and ($AllowedOrigins -contains $origin)) {
+            $res.Headers.Add("Access-Control-Allow-Origin", $origin)
+            $res.Headers.Add("Vary", "Origin")
+        }
         $res.Headers.Add("Access-Control-Allow-Methods", "POST, GET, OPTIONS")
-        $res.Headers.Add("Access-Control-Allow-Headers", "Content-Type")
+        $res.Headers.Add("Access-Control-Allow-Headers", "Content-Type, X-Print-Token")
+        $res.Headers.Add("Access-Control-Allow-Private-Network", "true")
 
         if ($req.HttpMethod -eq "OPTIONS") {
-            $res.StatusCode = 204
+            if ($origin -and -not ($AllowedOrigins -contains $origin)) {
+                $res.StatusCode = 403
+            } else {
+                $res.StatusCode = 204
+            }
+            $res.Close()
+            continue
+        }
+
+        if ($origin -and -not ($AllowedOrigins -contains $origin)) {
+            $body = [System.Text.Encoding]::UTF8.GetBytes((@{ ok = $false; error = "Origin not allowed" } | ConvertTo-Json -Compress))
+            $res.ContentType = "application/json"
+            $res.StatusCode = 403
+            $res.OutputStream.Write($body, 0, $body.Length)
+            $res.Close()
+            continue
+        }
+
+        if ($AuthToken -and ($req.Headers["X-Print-Token"] -ne $AuthToken)) {
+            $body = [System.Text.Encoding]::UTF8.GetBytes((@{ ok = $false; error = "Unauthorized" } | ConvertTo-Json -Compress))
+            $res.ContentType = "application/json"
+            $res.StatusCode = 401
+            $res.OutputStream.Write($body, 0, $body.Length)
             $res.Close()
             continue
         }
 
         if ($req.HttpMethod -eq "GET" -and $req.Url.AbsolutePath -eq "/health") {
-            $body = [System.Text.Encoding]::UTF8.GetBytes("{`"ok`":true,`"printer`":`"$PrinterName`"}")
+            $body = [System.Text.Encoding]::UTF8.GetBytes((@{ ok = $true; printer = $PrinterName } | ConvertTo-Json -Compress))
             $res.ContentType = "application/json"
             $res.StatusCode = 200
             $res.OutputStream.Write($body, 0, $body.Length)
@@ -111,20 +146,20 @@ try {
 
                 $ok = [RawPrinterHelper]::SendBytesToPrinter($PrinterName, $bytes, $docName)
                 if ($ok) {
-                    $msg = [System.Text.Encoding]::UTF8.GetBytes('{"ok":true}')
+                    $msg = [System.Text.Encoding]::UTF8.GetBytes((@{ ok = $true } | ConvertTo-Json -Compress))
                     $res.StatusCode = 200
                     Write-Host "[$(Get-Date -Format 'HH:mm:ss')] Printed $docName ($($bytes.Length) bytes)" -ForegroundColor Cyan
                 } else {
                     $errCode = [Runtime.InteropServices.Marshal]::GetLastWin32Error()
-                    $msg = [System.Text.Encoding]::UTF8.GetBytes("{`"ok`":false,`"error`":`"Win32 error $errCode`"}")
+                    $msg = [System.Text.Encoding]::UTF8.GetBytes((@{ ok = $false; error = "Win32 error $errCode" } | ConvertTo-Json -Compress))
                     $res.StatusCode = 500
                     Write-Host "[$(Get-Date -Format 'HH:mm:ss')] Print failed (Win32 error $errCode)" -ForegroundColor Red
                 }
                 $res.ContentType = "application/json"
                 $res.OutputStream.Write($msg, 0, $msg.Length)
             } catch {
-                $err = $_.Exception.Message.Replace('"', "'")
-                $msg = [System.Text.Encoding]::UTF8.GetBytes("{`"ok`":false,`"error`":`"$err`"}")
+                $err = $_.Exception.Message
+                $msg = [System.Text.Encoding]::UTF8.GetBytes((@{ ok = $false; error = $err } | ConvertTo-Json -Compress))
                 $res.ContentType = "application/json"
                 $res.StatusCode = 400
                 $res.OutputStream.Write($msg, 0, $msg.Length)

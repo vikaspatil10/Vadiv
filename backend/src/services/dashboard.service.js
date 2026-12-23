@@ -20,11 +20,11 @@ const invalidateSummaryCache = (branchId) => {
 const toObjectId = (id) => new mongoose.Types.ObjectId(id);
 
 const todayRange = () => {
-  const start = new Date();
-  start.setHours(0, 0, 0, 0);
-  const end = new Date();
-  end.setHours(23, 59, 59, 999);
-  return { start, end };
+  const istDay = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
+  return {
+    start: new Date(`${istDay}T00:00:00.000+05:30`),
+    end: new Date(`${istDay}T23:59:59.999+05:30`),
+  };
 };
 
 const getSummary = async (branchId) => {
@@ -56,6 +56,7 @@ const getSummary = async (branchId) => {
     topItems,
     weeklyRevenueResult,
     paymentBreakdownResult,
+    avgTableOccupancyResult,
   ] = await Promise.all([
     Bill.aggregate([
       { $match: { branchId: branchOid, status: 'paid', createdAt: { $gte: start, $lte: end } } },
@@ -116,11 +117,46 @@ const getSummary = async (branchId) => {
       { $group: { _id: '$method', total: { $sum: '$amount' }, count: { $sum: 1 } } },
       { $project: { method: '$_id', total: 1, count: 1, _id: 0 } },
     ]),
+    Order.aggregate([
+      {
+        $match: {
+          branchId: branchOid,
+          status: 'completed',
+          orderType: { $ne: 'parcel' },
+          completedAt: { $gte: start, $lte: end },
+        },
+      },
+      {
+        $project: {
+          durationMs: {
+            $ifNull: [
+              '$occupiedDurationMs',
+              {
+                $max: [
+                  0,
+                  { $subtract: ['$completedAt', '$createdAt'] },
+                ],
+              },
+            ],
+          },
+        },
+      },
+      {
+        $group: {
+          _id: null,
+          avgDurationMs: { $avg: '$durationMs' },
+          count: { $sum: 1 },
+        },
+      },
+    ]),
   ]);
 
   const salesAgg = totalSalesResult[0] || {};
   const totalSales = salesAgg.total ?? 0;
   const paidBills = salesAgg.billCount ?? 0;
+
+  const avgTableOccupancyMs = Math.round(avgTableOccupancyResult[0]?.avgDurationMs ?? 0);
+  const completedDineInCount = avgTableOccupancyResult[0]?.count ?? 0;
 
   const result = {
     totalSales,
@@ -136,6 +172,8 @@ const getSummary = async (branchId) => {
     dineInSales: salesAgg.dineInSales ?? 0,
     parcelOrders: salesAgg.parcelOrders ?? 0,
     parcelSales: salesAgg.parcelSales ?? 0,
+    avgTableOccupancyMs,
+    completedDineInCount,
     topItems,
     weeklyRevenue: weeklyRevenueResult[0]?.total ?? 0,
     paymentBreakdown: paymentBreakdownResult,

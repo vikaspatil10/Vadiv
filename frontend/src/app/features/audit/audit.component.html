@@ -28,7 +28,7 @@
               <td>{{ r.actorId?.name || r.actorId }}</td>
               <td><app-status-badge [status]="r.actionType"></app-status-badge></td>
               <td>{{ r.resourceType }}</td>
-              <td>{{ r.createdAt | date:'short' }}</td>
+              <td>{{ r.createdAt | date:'dd/MM/yyyy, h:mm a' }}</td>
             </tr>
           </ng-template>
         </p-table>
@@ -45,7 +45,7 @@
           </div>
           <div class="mobile-row-meta" style="display:flex;justify-content:space-between;gap:8px">
             <span>{{ r.resourceType }}</span>
-            <span>{{ r.createdAt | date:'short' }}</span>
+            <span>{{ r.createdAt | date:'dd/MM/yyyy, h:mm a' }}</span>
           </div>
         </div>
       }

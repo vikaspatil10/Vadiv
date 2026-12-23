@@ -2,6 +2,9 @@
 const bcrypt = require('bcryptjs');
 const User = require('../models/User');
 const auditLog = require('./auditLog.service');
+const authenticate = require('../middlewares/authenticate');
+const { invalidateSocketUser } = require('../sockets/auth.socket');
+const { disconnectUserSockets } = require('../sockets/io');
 const { NotFoundError, AuthorizationError } = require('../utils/errors');
 
 const BCRYPT_COST = 12;
@@ -22,9 +25,15 @@ const resetPassword = async (targetUserId, password, actor) => {
 
   user.passwordHash = await bcrypt.hash(password, BCRYPT_COST);
   user.refreshTokens = [];
+  user.tokenVersion = (user.tokenVersion ?? 0) + 1;
   user.loginAttempts = 0;
   user.lockUntil = undefined;
   await user.save();
+
+  const uid = user._id.toString();
+  authenticate.invalidateAuthUser(uid);
+  invalidateSocketUser(uid);
+  disconnectUserSockets(uid);
 
   auditLog.log({
     branchId: user.branchId || null,

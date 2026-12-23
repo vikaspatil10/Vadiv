@@ -412,7 +412,10 @@ export class ThermalPrinterService {
         return;
       }
 
-      const timer = setTimeout(() => resolve(), 2000);
+      const timer = setTimeout(() => {
+        this.logoLoadPromise = null;
+        resolve();
+      }, 2000);
       const img = new Image();
       img.onload = () => {
         clearTimeout(timer);
@@ -427,6 +430,7 @@ export class ThermalPrinterService {
       };
       img.onerror = () => {
         clearTimeout(timer);
+        this.logoLoadPromise = null;
         resolve();
       };
       img.src = new URL(this.logoUrl, document.baseURI).href;
@@ -889,6 +893,9 @@ export class ThermalPrinterService {
       if (discount > 0) {
         drawSummaryRow('Discount', `-${formatCleanMoney(discount)}`);
       }
+      if (Number(bill.parcelCharges) > 0) {
+        drawSummaryRow('Container Charges', formatCleanMoney(Number(bill.parcelCharges)));
+      }
 
       drawRule(5, 8, 1);
 
@@ -1157,7 +1164,7 @@ export class ThermalPrinterService {
       `Order : ${order.orderNumber || ''}\n`,
       isParcel ? 'Type  : Parcel (Takeaway)\n' : `Table : ${tableNum}\n`,
       `Waiter: ${waiter}\n`,
-      `Time  : ${new Date().toLocaleString()}\n`,
+      `Time  : ${new Date().toLocaleString('en-IN', { day: '2-digit', month: '2-digit', year: 'numeric', hour: 'numeric', minute: '2-digit', hour12: true })}\n`,
       dash,
       0x1b, 0x45, 0x01,
       this.padLine('ITEM', 'QTY', w) + '\n',
@@ -1312,6 +1319,10 @@ export class ThermalPrinterService {
       cmds.push(this.padLine('Discount', `-${curPrefix}${formatCleanMoney(bill.discountAmount)}`, w) + '\n');
     }
 
+    if (Number(bill.parcelCharges) > 0) {
+      cmds.push(this.padLine('Container Charges', `${curPrefix}${formatCleanMoney(bill.parcelCharges)}`, w) + '\n');
+    }
+
     cmds.push(
       dash,
       0x1b, 0x61, 0x01, 0x1b, 0x45, 0x01, 0x1d, 0x21, 0x01,
@@ -1416,7 +1427,7 @@ export class ThermalPrinterService {
     <div><strong>Order #:</strong> ${this.escapeHtml(order.orderNumber || '')}</div>
     ${isParcel ? '<div><strong>Type:</strong> Parcel (Takeaway)</div>' : `<div><strong>Table:</strong> ${this.escapeHtml(tableNum)}</div>`}
     <div><strong>Waiter:</strong> ${this.escapeHtml(waiter)}</div>
-    <div><strong>Time:</strong> ${this.escapeHtml(new Date().toLocaleString())}</div>
+    <div><strong>Time:</strong> ${this.escapeHtml(new Date().toLocaleString('en-IN', { day: '2-digit', month: '2-digit', year: 'numeric', hour: 'numeric', minute: '2-digit', hour12: true }))}</div>
   </div>
   <table>
     <thead><tr><th>Item</th><th class="qty">Qty</th></tr></thead>
@@ -1581,6 +1592,7 @@ export class ThermalPrinterService {
   <div class="sum-row sub-row"><span>SGST</span><span>${this.escapeHtml(curPrefix + formatCleanMoney(sgst))}</span></div>`;
   })() : ''}
   ${Number(bill.discountAmount) > 0 ? `<div class="sum-row sub-row"><span>Discount</span><span>-${this.escapeHtml(curPrefix + formatCleanMoney(bill.discountAmount))}</span></div>` : ''}
+  ${Number(bill.parcelCharges) > 0 ? `<div class="sum-row sub-row"><span>Container Charges</span><span>${this.escapeHtml(curPrefix + formatCleanMoney(bill.parcelCharges))}</span></div>` : ''}
 
   <div class="rule"></div>
 

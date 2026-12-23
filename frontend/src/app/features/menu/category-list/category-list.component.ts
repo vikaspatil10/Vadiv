@@ -1,6 +1,7 @@
 import { Component, OnInit, ChangeDetectionStrategy, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { CdkDragDrop, DragDropModule, moveItemInArray } from '@angular/cdk/drag-drop';
+import { forkJoin } from 'rxjs';
 import { ButtonModule } from 'primeng/button';
 import { CardModule } from 'primeng/card';
 import { DialogService } from 'primeng/dynamicdialog';
@@ -105,11 +106,20 @@ export class CategoryListComponent implements OnInit {
 
   drop(event: CdkDragDrop<any[]>): void {
     if (!this.isAdmin) return;
-    const updated = [...this.categories()];
+    const previous = this.categories();
+    const updated = [...previous];
     moveItemInArray(updated, event.previousIndex, event.currentIndex);
     this.categories.set(updated);
-    updated.forEach((cat, i) => {
-      this.menuService.updateCategory(cat._id, { displayOrder: i }).subscribe();
+    const updates = updated.map((cat, i) =>
+      this.menuService.updateCategory(cat._id, { displayOrder: i })
+    );
+    if (updates.length === 0) return;
+    forkJoin(updates).subscribe({
+      error: err => {
+        this.categories.set(previous);
+        this.toast.error(err?.userMessage || 'Failed to reorder categories');
+        this.load();
+      },
     });
   }
 }

@@ -6,6 +6,8 @@ const menuCategoryRepo = require('../repositories/menuCategory.repository');
 const userRepo = require('../repositories/user.repository');
 const Role = require('../models/Role');
 const authenticate = require('../middlewares/authenticate');
+const { invalidateSocketBranch } = require('../sockets/auth.socket');
+const { disconnectBranchSockets } = require('../sockets/io');
 const auditLog = require('./auditLog.service');
 const { NotFoundError, ConflictError, ValidationError } = require('../utils/errors');
 
@@ -155,6 +157,10 @@ const updateBranch = async (id, updates, updatedBy) => {
   const updateOp = Object.keys(unset).length ? { $set: cleanSet, $unset: unset } : { $set: cleanSet };
   await branchRepo.updateById(id, updateOp);
   authenticate.invalidateAuthBranch(id);
+  invalidateSocketBranch(id);
+  if (updates.isActive === false) {
+    disconnectBranchSockets(id);
+  }
 
   auditLog.log({
     branchId: id,
@@ -176,6 +182,8 @@ const softDeleteBranch = async (id, deletedBy) => {
 
   const deleted = await branchRepo.softDelete(id, deletedBy);
   authenticate.invalidateAuthBranch(id);
+  invalidateSocketBranch(id);
+  disconnectBranchSockets(id);
   auditLog.log({
     branchId: id,
     actorId: deletedBy,

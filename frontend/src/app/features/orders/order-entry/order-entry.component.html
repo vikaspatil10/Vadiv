@@ -117,17 +117,41 @@
 
       @if (activeOrder(); as ao) {
         <span class="context-order-num">{{ ao.orderNumber }}</span>
+        @if (ao.shareLabel) {
+          <span class="context-share-pill">{{ ao.shareLabel }}</span>
+        }
         <app-status-badge [status]="ao.status"></app-status-badge>
         @if (activeTableTimer()) {
-          <span class="context-timer">
-            <i class="pi pi-clock"></i>
+          <span
+            class="context-timer"
+            [title]="isActiveTimerStopped() ? 'Saved table duration (order finished)' : 'Live occupied time'">
+            <i class="pi" [class.pi-check-circle]="isActiveTimerStopped()" [class.pi-clock]="!isActiveTimerStopped()"></i>
             {{ activeTableTimer() }}
           </span>
         }
+      } @else if (isSharingTable()) {
+        <span class="context-share-pill">New Shared Bill</span>
+        <input
+          type="text"
+          class="share-label-input"
+          [ngModel]="shareLabelInput()"
+          (ngModelChange)="shareLabelInput.set($event)"
+          placeholder="Label (optional, e.g. Party 2)"
+          maxlength="40" />
       }
 
       <span class="spacer"></span>
 
+      @if (orderType() === 'dine_in' && selectedTable() && tableActiveOrders().length > 0 && !isSharingTable()) {
+        <p-button
+          label="Share Table"
+          icon="pi pi-users"
+          size="small"
+          [outlined]="true"
+          severity="help"
+          title="Create a separate bill on this same table"
+          (onClick)="startSharedOrder()"></p-button>
+      }
       @if (orderType() === 'parcel' && activeOrder()) {
         <p-button label="New Parcel" icon="pi pi-plus" size="small" [outlined]="true" (onClick)="startNewParcel()"></p-button>
       }
@@ -138,6 +162,28 @@
         <p-button label="Bill" icon="pi pi-receipt" size="small" (onClick)="goToBill()"></p-button>
       }
     </div>
+
+    @if (orderType() === 'dine_in' && (tableActiveOrders().length > 1 || isSharingTable())) {
+      <div class="share-switcher-bar">
+        <span class="switcher-label"><i class="pi pi-users"></i> Bills on {{ formatTableLabel(selectedTable()?.tableNumber) }}:</span>
+        @for (o of tableActiveOrders(); track o._id; let idx = $index) {
+          <button
+            type="button"
+            class="share-tab"
+            [class.active]="activeOrder()?._id === o._id && !isSharingTable()"
+            (click)="switchTableOrder(o)">
+            {{ o.orderNumber }} · {{ o.shareLabel || ('Bill ' + (idx + 1)) }}
+          </button>
+        }
+        <button
+          type="button"
+          class="share-tab add-share-tab"
+          [class.active]="isSharingTable()"
+          (click)="startSharedOrder()">
+          <i class="pi pi-plus"></i> Share New Bill
+        </button>
+      </div>
+    }
           <!-- <div class="food-filter-wrap">
             <p-select
               [ngModel]="foodF()"

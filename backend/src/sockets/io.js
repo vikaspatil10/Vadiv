@@ -27,4 +27,14 @@ const emitToBranch = (branchId, event, payload) => {
   _io.to(`branch:${branchId.toString()}`).emit(event, payload);
 };
 
-module.exports = { setIO, getIO, emitToBranch };
+const disconnectUserSockets = (userId) => {
+  if (!_io || !userId) return;
+  _io.in(`user:${userId.toString()}`).disconnectSockets(true);
+};
+
+const disconnectBranchSockets = (branchId) => {
+  if (!_io || !branchId) return;
+  _io.in(`branch:${branchId.toString()}`).disconnectSockets(true);
+};
+
+module.exports = { setIO, getIO, emitToBranch, disconnectUserSockets, disconnectBranchSockets };

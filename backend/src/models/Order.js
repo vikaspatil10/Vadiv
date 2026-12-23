@@ -7,6 +7,7 @@ const menuItemSnapshotSchema = new mongoose.Schema(
     price: { type: Number, required: true },
     gstRate: { type: Number, required: true },
     gstType: { type: String, enum: ['exclusive', 'inclusive', 'none'], default: 'inclusive' },
+    parcelCharge: { type: Number, default: 0, min: 0 },
     foodType: { type: String, required: true },
   },
   { _id: false }
@@ -64,6 +65,11 @@ const orderSchema = new mongoose.Schema(
       ref: 'Table',
       default: null,
     },
+    shareLabel: {
+      type: String,
+      trim: true,
+      maxlength: 40,
+    },
     waiterId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'User',
@@ -81,6 +87,7 @@ const orderSchema = new mongoose.Schema(
     cancellationReason: { type: String, trim: true },
     cancelledAt: { type: Date },
     completedAt: { type: Date },
+    occupiedDurationMs: { type: Number },
     updatedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
   },
   { timestamps: true, versionKey: false }

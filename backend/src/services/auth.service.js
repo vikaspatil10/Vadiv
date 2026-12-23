@@ -1,10 +1,22 @@
 'use strict';
 const bcrypt = require('bcryptjs');
+const crypto = require('crypto');
 const jwt = require('jsonwebtoken');
 const config = require('../config/env');
 const userRepo = require('../repositories/user.repository');
 const auditLog = require('./auditLog.service');
+const authenticate = require('../middlewares/authenticate');
+const { invalidateSocketUser } = require('../sockets/auth.socket');
+const { disconnectUserSockets } = require('../sockets/io');
 const { AuthenticationError, AppError } = require('../utils/errors');
+
+const hashRefreshToken = (token) =>
+  crypto.createHash('sha256').update(String(token)).digest('hex');
+
+const safeCompareHex = (a, b) => {
+  if (typeof a !== 'string' || typeof b !== 'string' || a.length !== b.length) return false;
+  return crypto.timingSafeEqual(Buffer.from(a, 'utf8'), Buffer.from(b, 'utf8'));
+};
 
 /**
  * Number of failed login attempts before the account is locked.
@@ -27,7 +39,7 @@ const LOCK_DURATION_MS = 15 * 60 * 1000;
  * @returns {string}
  */
 const signAccessToken = (payload) =>
-  jwt.sign(payload, config.jwt.accessSecret, { expiresIn: config.jwt.accessExpiry });
+  jwt.sign(payload, config.jwt.accessSecret, { algorithm: 'HS256', expiresIn: config.jwt.accessExpiry });
 
 /**
  * Issue a signed JWT refresh token.
@@ -38,7 +50,7 @@ const signAccessToken = (payload) =>
  * @returns {string}
  */
 const signRefreshToken = (payload) =>
-  jwt.sign(payload, config.jwt.refreshSecret, { expiresIn: config.jwt.refreshExpiry });
+  jwt.sign(payload, config.jwt.refreshSecret, { algorithm: 'HS256', expiresIn: config.jwt.refreshExpiry });
 
 /**
  * Compute the expiry Date for a refresh token by decoding its `exp` claim.
@@ -76,12 +88,8 @@ const login = async (email, password) => {
     throw new AuthenticationError('Invalid credentials');
   }
 
-  // Inactive account (Req 3.4)
-  if (!user.isActive) {
-    const err = new AppError('Account is inactive', 403);
-    err.name = 'AuthorizationError';
-    throw err;
-  }
+  // Verify password first so inactive/locked status is not leaked to unauthenticated callers
+  const passwordMatch = await bcrypt.compare(password, user.passwordHash);
 
   // Account locked (Req 1.7)
   if (user.isLocked) {
@@ -95,13 +103,10 @@ const login = async (email, password) => {
     throw err;
   }
 
-  // Verify password
-  const passwordMatch = await bcrypt.compare(password, user.passwordHash);
-
   if (!passwordMatch) {
-    // Increment failed attempts
-    const updatedAttempts = (user.loginAttempts || 0) + 1;
-    await userRepo.incrementLoginAttempts(user._id);
+    // Atomically increment failed attempts
+    const updatedUser = await userRepo.incrementLoginAttempts(user._id);
+    const updatedAttempts = updatedUser?.loginAttempts ?? (user.loginAttempts || 0) + 1;
 
     if (updatedAttempts >= MAX_LOGIN_ATTEMPTS) {
       // Lock the account for LOCK_DURATION_MS (Req 1.7)
@@ -117,6 +122,13 @@ const login = async (email, password) => {
 
     // Generic 401 — do not reveal which field was wrong (Req 1.2)
     throw new AuthenticationError('Invalid credentials');
+  }
+
+  // Inactive account (Req 3.4) — checked only after password matches
+  if (!user.isActive) {
+    const err = new AppError('Account is inactive', 403);
+    err.name = 'AuthorizationError';
+    throw err;
   }
 
   const roleName = user.role?.name ?? '';
@@ -158,12 +170,13 @@ const login = async (email, password) => {
     role: roleName,
     permissions,
     branchId: branchIdStr,
+    tv: user.tokenVersion ?? 0,
   });
 
   const refreshToken = signRefreshToken({ id: user._id.toString() });
 
-  // Store hashed refresh token (Req 1.6 — so it can be revoked)
-  const hashedRefreshToken = await bcrypt.hash(refreshToken, 10);
+  // Store SHA-256 hash of full refresh token (avoids bcrypt 72-byte truncation)
+  const hashedRefreshToken = hashRefreshToken(refreshToken);
   await userRepo.addRefreshToken(user._id, {
     token: hashedRefreshToken,
     expiresAt: refreshTokenExpiresAt(refreshToken),
@@ -203,7 +216,7 @@ const refresh = async (refreshToken) => {
   // Verify JWT signature + expiry (Req 1.4)
   let decoded;
   try {
-    decoded = jwt.verify(refreshToken, config.jwt.refreshSecret);
+    decoded = jwt.verify(refreshToken, config.jwt.refreshSecret, { algorithms: ['HS256'] });
   } catch {
     throw new AuthenticationError('Invalid or expired refresh token');
   }
@@ -234,6 +247,7 @@ const refresh = async (refreshToken) => {
     role: roleName,
     permissions,
     branchId: branchIdStr,
+    tv: user.tokenVersion ?? 0,
   });
 
   return { accessToken };
@@ -297,8 +311,12 @@ const changePassword = async (userId, currentPassword, newPassword) => {
   const passwordHash = await bcrypt.hash(newPassword, 12);
   await userRepo.updateById(user._id, {
     $set: { passwordHash, refreshTokens: [], loginAttempts: 0 },
+    $inc: { tokenVersion: 1 },
     $unset: { lockUntil: '' },
   });
+  authenticate.invalidateAuthUser(userId);
+  invalidateSocketUser(userId);
+  disconnectUserSockets(userId);
 
   auditLog.log({
     branchId: user.branchId?._id ? user.branchId._id.toString() : null,
@@ -322,10 +340,10 @@ const changePassword = async (userId, currentPassword, newPassword) => {
  * @returns {Promise<{ token: string, expiresAt: Date }|null>}
  */
 const findMatchingRefreshToken = async (storedTokens, plainToken, now) => {
+  const candidateHash = hashRefreshToken(plainToken);
   for (const entry of storedTokens) {
     if (entry.expiresAt < now) continue; // skip expired entries
-    const match = await bcrypt.compare(plainToken, entry.token);
-    if (match) return entry;
+    if (safeCompareHex(entry.token, candidateHash)) return entry;
   }
   return null;
 };

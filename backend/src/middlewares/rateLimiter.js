@@ -11,7 +11,7 @@ const rateLimitHandler = (_req, res) => {
 };
 
 /**
- * Global rate limiter: 100 requests per minute per IP.
+ * Global rate limiter: 300 requests per minute per IP.
  * Applied to all API routes.
  */
 const globalLimiter = rateLimit({

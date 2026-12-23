@@ -4,6 +4,8 @@ const userRepo = require('../repositories/user.repository');
 const branchRepo = require('../repositories/branch.repository');
 const Role = require('../models/Role');
 const authenticate = require('../middlewares/authenticate');
+const { invalidateSocketUser } = require('../sockets/auth.socket');
+const { disconnectUserSockets } = require('../sockets/io');
 const { NotFoundError, ConflictError, AuthorizationError, ValidationError } = require('../utils/errors');
 const { parsePagination } = require('../utils/pagination');
 
@@ -152,6 +154,7 @@ const updateUser = async (id, updates, actor) => {
   });
   if (!updated) throw new NotFoundError('User');
   authenticate.invalidateAuthUser(id);
+  invalidateSocketUser(id);
 
   return userRepo.findById(id);
 };
@@ -162,10 +165,13 @@ const deactivateUser = async (id, actor) => {
   assertCanAccessUser(actor, user);
 
   const updated = await userRepo.updateById(id, {
-    $set: { isActive: false, updatedBy: actor.id },
+    $set: { isActive: false, updatedBy: actor.id, refreshTokens: [] },
+    $inc: { tokenVersion: 1 },
   });
   if (!updated) throw new NotFoundError('User');
   authenticate.invalidateAuthUser(id);
+  invalidateSocketUser(id);
+  disconnectUserSockets(id);
 
   return userRepo.findById(id);
 };
@@ -178,6 +184,8 @@ const softDeleteUser = async (id, actor) => {
   const deleted = await userRepo.softDelete(id, actor.id);
   if (!deleted) throw new NotFoundError('User');
   authenticate.invalidateAuthUser(id);
+  invalidateSocketUser(id);
+  disconnectUserSockets(id);
 
   return deleted;
 };

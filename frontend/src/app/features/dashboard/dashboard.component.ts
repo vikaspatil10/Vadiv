@@ -15,7 +15,7 @@ import { AuthService } from '../../core/services/auth.service';
 import { AppSettingsService } from '../../core/services/app-settings.service';
 import { LoadingSpinnerComponent } from '../../shared/components/loading-spinner/loading-spinner.component';
 import { StatusBadgeComponent } from '../../shared/components/status-badge/status-badge.component';
-import { formatElapsedTimer } from '../../core/utils/table-timer.helper';
+import { formatDurationReadable, getOrderTimerDisplay } from '../../core/utils/table-timer.helper';
 
 const LIVE_STATUSES = ['pending', 'accepted', 'preparing', 'ready', 'served'];
 
@@ -439,7 +439,7 @@ export class DashboardComponent implements OnInit {
     this.loadingRange.set(true);
 
     forkJoin({
-      trend: this.dashService.getRevenueTrend({ from, to }).pipe(catchError(() => of({ data: [] }))),
+      trend: this.dashService.getRevenueTrend({ from, to, tz }).pipe(catchError(() => of({ data: [] }))),
       items: this.reportService.getItemSales(params).pipe(catchError(() => of({ data: [] }))),
       payments: this.reportService.getPaymentMethods(params).pipe(catchError(() => of({ data: [] }))),
       tax: this.reportService.getTaxReport(params).pipe(catchError(() => of({ data: [] }))),
@@ -497,8 +497,12 @@ export class DashboardComponent implements OnInit {
     return /^table\b/i.test(raw) ? raw : `Table ${raw}`;
   }
 
+  avgTableTimeDisplay(): string {
+    return formatDurationReadable(this.summary()?.avgTableOccupancyMs);
+  }
+
   formatOrderTimer(order: any): string {
-    return formatElapsedTimer(order?.createdAt, this.nowMs());
+    return getOrderTimerDisplay(order, this.nowMs());
   }
 
   itemSharePct(revenue: number): number {

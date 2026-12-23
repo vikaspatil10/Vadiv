@@ -46,6 +46,7 @@ const buildEmbeddedOrderItems = (items, menuMap) =>
         price: menuItem.price,
         gstRate: menuItem.gstType === 'none' ? 0 : menuItem.gstRate,
         gstType: menuItem.gstType || 'inclusive',
+        parcelCharge: Number(menuItem.parcelCharge) || 0,
         foodType: menuItem.foodType,
       },
       quantity: item.quantity,
@@ -56,13 +57,14 @@ const buildEmbeddedOrderItems = (items, menuMap) =>
     return entry;
   });
 
-const createOrder = async ({ orderType = 'dine_in', tableId, items, idempotencyKey }, waiterId, branchId, branchCode = '') => {
+const createOrder = async ({ orderType = 'dine_in', tableId, shareTable = false, shareLabel = '', items, idempotencyKey }, waiterId, branchId, branchCode = '') => {
   if (idempotencyKey) {
     const existing = await orderRepo.findByIdempotencyKey(idempotencyKey, branchId);
     if (existing) return populateAndReturn(existing._id, branchId);
   }
 
   let resolvedTableId = null;
+  let resolvedShareLabel = '';
   if (orderType === 'dine_in') {
     if (!tableId) {
       throw new ValidationError('Table ID is required for dine-in orders', [
@@ -76,9 +78,17 @@ const createOrder = async ({ orderType = 'dine_in', tableId, items, idempotencyK
     if (!table) throw new NotFoundError('Table');
     resolvedTableId = tableId;
 
-    const activeOrder = Array.isArray(activeOrders) ? activeOrders[0] : activeOrders;
-    if (activeOrder) {
+    const activeList = Array.isArray(activeOrders) ? activeOrders : (activeOrders ? [activeOrders] : []);
+    const activeOrder = activeList[0] || null;
+    if (activeOrder && !shareTable) {
       return addItemsToOrder(activeOrder._id, { items }, waiterId, branchId);
+    }
+
+    if (shareTable && activeList.length > 0) {
+      const cleanLabel = typeof shareLabel === 'string' ? shareLabel.trim() : '';
+      resolvedShareLabel = cleanLabel || `Share ${activeList.length + 1}`;
+    } else if (typeof shareLabel === 'string' && shareLabel.trim()) {
+      resolvedShareLabel = shareLabel.trim();
     }
   }
 
@@ -97,6 +107,7 @@ const createOrder = async ({ orderType = 'dine_in', tableId, items, idempotencyK
       orderNumber,
       orderType,
       tableId: resolvedTableId,
+      ...(resolvedShareLabel ? { shareLabel: resolvedShareLabel } : {}),
       waiterId,
       status: 'pending',
       items: embeddedItems,
@@ -176,6 +187,12 @@ const updateOrderItemQuantity = async (orderId, itemId, { quantity }, userId, br
   if (!order) throw new NotFoundError('Order');
 
   const isAdmin = isAdminRole(userRole);
+  if (order.status === 'cancelled') {
+    throw new ConflictError('Cannot modify items on a cancelled order');
+  }
+  if (!isAdmin && order.status === 'completed') {
+    throw new ConflictError('Cannot modify items on a completed order');
+  }
   const item = findOrderItemOrThrow(order, itemId);
   if (!isAdmin && item.status !== 'pending') {
     throw new ConflictError('Cannot update quantity of an item that has already been accepted');
@@ -196,6 +213,12 @@ const cancelOrderItem = async (orderId, itemId, userId, branchId, userRole = '')
   if (!order) throw new NotFoundError('Order');
 
   const isAdmin = isAdminRole(userRole);
+  if (order.status === 'cancelled') {
+    throw new ConflictError('Cannot cancel items on a cancelled order');
+  }
+  if (!isAdmin && order.status === 'completed') {
+    throw new ConflictError('Cannot cancel items on a completed order');
+  }
   const item = findOrderItemOrThrow(order, itemId);
   if (!isAdmin && item.status !== 'pending') {
     throw new ConflictError('Can only cancel items with status pending');
@@ -228,12 +251,20 @@ const updateOrderStatus = async (orderId, { status: newStatus, reason }, userId,
   const updateFields = { status: newStatus, updatedBy: userId };
   const updateOp = { $set: updateFields };
   if (newStatus === 'completed') {
-    updateFields.completedAt = new Date();
+    const completedAt = new Date();
+    updateFields.completedAt = completedAt;
+    if (order.createdAt) {
+      updateFields.occupiedDurationMs = Math.max(0, completedAt.getTime() - new Date(order.createdAt).getTime());
+    }
     updateOp.$unset = { idempotencyKey: '' };
   }
   if (newStatus === 'cancelled') {
-    updateFields.cancelledAt = new Date();
+    const cancelledAt = new Date();
+    updateFields.cancelledAt = cancelledAt;
     updateFields.cancelledBy = userId;
+    if (order.createdAt) {
+      updateFields.occupiedDurationMs = Math.max(0, cancelledAt.getTime() - new Date(order.createdAt).getTime());
+    }
     if (reason) updateFields.cancellationReason = reason;
     updateOp.$unset = { idempotencyKey: '' };
   }
@@ -278,20 +309,24 @@ const splitOrder = async (orderId, { itemIds }, userId, branchId, branchCode = '
   const splitItems = orderItems.filter((i) => splitSet.has(i._id.toString()));
   const remainingItems = orderItems.filter((i) => !splitSet.has(i._id.toString()));
 
+  if (remainingItems.length === 0) {
+    throw new ValidationError('Cannot split all items out of an order; at least one item must remain', [
+      { field: 'itemIds', message: 'At least one item must remain on the original order', code: 'EMPTY_REMAINING_ORDER' },
+    ]);
+  }
+
   const newOrderNumber = await generateOrderNumber(branchId, branchCode);
-  const [newOrder] = await Promise.all([
-    orderRepo.create({
-      branchId,
-      orderNumber: newOrderNumber,
-      orderType: order.orderType || 'dine_in',
-      tableId: order.tableId || null,
-      waiterId: order.waiterId,
-      status: 'pending',
-      items: splitItems,
-      parentOrderId: order._id,
-    }),
-    orderRepo.updateById(orderId, { $set: { items: remainingItems, updatedBy: userId } }, branchId),
-  ]);
+  const newOrder = await orderRepo.create({
+    branchId,
+    orderNumber: newOrderNumber,
+    orderType: order.orderType || 'dine_in',
+    tableId: order.tableId || null,
+    waiterId: order.waiterId,
+    status: 'pending',
+    items: splitItems,
+    parentOrderId: order._id,
+  });
+  await orderRepo.updateById(orderId, { $set: { items: remainingItems, updatedBy: userId } }, branchId);
 
   const [updatedParent, updatedChild] = await Promise.all([
     populateAndReturn(orderId, branchId),
@@ -315,16 +350,21 @@ const cancelOrder = async (orderId, { reason }, userId, userRole, branchId) => {
     throw new ConflictError(`Cannot cancel an order with status '${order.status}'`);
   }
 
+  const cancelledAt = new Date();
+  const cancelSet = {
+    status: 'cancelled',
+    cancelledAt,
+    cancelledBy: userId,
+    cancellationReason: reason,
+    updatedBy: userId,
+  };
+  if (order.createdAt) {
+    cancelSet.occupiedDurationMs = Math.max(0, cancelledAt.getTime() - new Date(order.createdAt).getTime());
+  }
   await orderRepo.updateById(
     orderId,
     {
-      $set: {
-        status: 'cancelled',
-        cancelledAt: new Date(),
-        cancelledBy: userId,
-        cancellationReason: reason,
-        updatedBy: userId,
-      },
+      $set: cancelSet,
       $unset: { idempotencyKey: '' },
     },
     branchId
