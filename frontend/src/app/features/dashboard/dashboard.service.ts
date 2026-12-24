@@ -18,6 +18,8 @@ export class DashboardService {
   getRevenueTrend(params?: Record<string, string>): Observable<ApiResponse<unknown[]>> {
     return this.http.get<ApiResponse<unknown[]>>(`${this.url}/revenue-trend`, params ? { params } : undefined);
   }
-  getWaiterPerformance(): Observable<ApiResponse<unknown[]>> { return this.http.get<ApiResponse<unknown[]>>(`${this.url}/waiter-performance`); }
+  getWaiterPerformance(params?: Record<string, string>): Observable<ApiResponse<unknown[]>> {
+    return this.http.get<ApiResponse<unknown[]>>(`${this.url}/waiter-performance`, params ? { params } : undefined);
+  }
   getKitchenEfficiency(): Observable<ApiResponse<unknown[]>> { return this.http.get<ApiResponse<unknown[]>>(`${this.url}/kitchen-efficiency`); }
 }

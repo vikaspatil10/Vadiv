@@ -8,7 +8,7 @@ const { emitToBranch } = require('../sockets/io');
 const { invalidateSummaryCache } = require('./dashboard.service');
 const billingService = require('./billing.service');
 const { VALID_TRANSITIONS } = require('../config/constants');
-const { NotFoundError, ConflictError, ValidationError } = require('../utils/errors');
+const { NotFoundError, ConflictError, ValidationError, AuthorizationError } = require('../utils/errors');
 const { parsePagination } = require('../utils/pagination');
 
 const getTableId = (table) => (table ? (table._id || table).toString() : null);
@@ -187,6 +187,9 @@ const updateOrderItemQuantity = async (orderId, itemId, { quantity }, userId, br
   if (!order) throw new NotFoundError('Order');
 
   const isAdmin = isAdminRole(userRole);
+  if (!isAdmin && String(userRole || '').toLowerCase() === 'waiter') {
+    throw new AuthorizationError('Waiters cannot modify items after an order is saved. Please ask an Admin to make this change.');
+  }
   if (order.status === 'cancelled') {
     throw new ConflictError('Cannot modify items on a cancelled order');
   }
@@ -213,6 +216,9 @@ const cancelOrderItem = async (orderId, itemId, userId, branchId, userRole = '')
   if (!order) throw new NotFoundError('Order');
 
   const isAdmin = isAdminRole(userRole);
+  if (!isAdmin && String(userRole || '').toLowerCase() === 'waiter') {
+    throw new AuthorizationError('Waiters cannot cancel items after an order is saved. Please ask an Admin to make this change.');
+  }
   if (order.status === 'cancelled') {
     throw new ConflictError('Cannot cancel items on a cancelled order');
   }
@@ -342,6 +348,9 @@ const splitOrder = async (orderId, { itemIds }, userId, branchId, branchCode = '
 };
 
 const cancelOrder = async (orderId, { reason }, userId, userRole, branchId) => {
+  if (String(userRole || '').toLowerCase() === 'waiter') {
+    throw new AuthorizationError('Waiters cannot cancel saved orders. Please ask an Admin to cancel this order.');
+  }
   const order = await orderRepo.findById(orderId, branchId);
   if (!order) throw new NotFoundError('Order');
 

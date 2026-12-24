@@ -333,6 +333,20 @@ const recordPayment = async (billId, { transactions }, recordedBy, branchId) => 
     throw new ConflictError(`Cannot record payment for a bill with status '${existingBill.status}'`);
   }
 
+  const OrderChangeRequest = require('../models/OrderChangeRequest');
+  const resolvedOrderIdForCheck =
+    existingBill.orderId?._id?.toString?.() || existingBill.orderId?.toString?.() || existingBill.orderId;
+  if (resolvedOrderIdForCheck) {
+    const pendingCount = await OrderChangeRequest.countDocuments({
+      branchId,
+      orderId: resolvedOrderIdForCheck,
+      status: 'pending',
+    });
+    if (pendingCount > 0) {
+      throw new ConflictError('Cannot collect payment while a waiter change request is pending Admin approval or rejection');
+    }
+  }
+
   const bill = await syncUnpaidBill(existingBill, null, recordedBy, branchId);
 
   const txDocs = await Promise.all(

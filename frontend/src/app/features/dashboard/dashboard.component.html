@@ -440,6 +440,39 @@
           </div>
         </p-card>
       }
+
+      @if (exceptions().length > 0) {
+        <p-card styleClass="dash-card">
+          <div class="card-head">
+            <div>
+              <div class="card-title"><i class="pi pi-flag" style="color:#d97706"></i> Waiter Change Exceptions</div>
+              <div class="card-sub">Approved item removals &amp; quantity changes · {{ rangeLabel() }}</div>
+            </div>
+          </div>
+          <div class="desktop-table-wrap">
+            <p-table [value]="exceptions()" size="small" [tableStyle]="{ 'min-width': '440px' }">
+              <ng-template #header>
+                <tr>
+                  <th>Waiter</th>
+                  <th>Qty Changes</th>
+                  <th>Item Removals</th>
+                  <th>Order Cancels</th>
+                  <th>Total Approved</th>
+                </tr>
+              </ng-template>
+              <ng-template #body let-e>
+                <tr>
+                  <td><strong>{{ e.waiter }}</strong></td>
+                  <td>{{ e.qtyChanges }}</td>
+                  <td style="color:#b91c1c;font-weight:600">{{ e.removals }}</td>
+                  <td>{{ e.orderCancels }}</td>
+                  <td><strong>{{ e.totalChanges }}</strong></td>
+                </tr>
+              </ng-template>
+            </p-table>
+          </div>
+        </p-card>
+      }
     }
 
     <!-- Live Orders + Waiter Performance -->
@@ -477,21 +510,22 @@
         </div>
       </p-card>
 
-      @if (!isCounterStaff()) {
+      <!-- @if (!isCounterStaff()) {
         <p-card styleClass="dash-card">
           <div class="card-head">
             <div>
-              <div class="card-title"><i class="pi pi-users" style="color:#6a4101"></i> Waiter Performance (Today)</div>
-              <div class="card-sub">Completed orders &amp; average bill value</div>
+              <div class="card-title"><i class="pi pi-users" style="color:#6a4101"></i> Waiter Performance</div>
+              <div class="card-sub">{{ rangeLabel() }} · Completed orders, avg bill &amp; avg time</div>
             </div>
           </div>
           @if (waiterPerf().length) {
-            <p-table [value]="waiterPerf()" size="small" [tableStyle]="{ 'min-width': '300px' }">
+            <p-table [value]="waiterPerf()" size="small" [tableStyle]="{ 'min-width': '340px' }">
               <ng-template #header>
                 <tr>
                   <th>Waiter</th>
                   <th class="num-col">Orders</th>
                   <th class="num-col">Avg Bill</th>
+                  <th class="num-col">Avg Time</th>
                 </tr>
               </ng-template>
               <ng-template #body let-r>
@@ -499,14 +533,15 @@
                   <td><strong>{{ r.waiterName }}</strong></td>
                   <td class="num-col">{{ r.ordersServed }}</td>
                   <td class="num-col">{{ currencySymbol() }}{{ r.avgOrderValue | number:'1.0-0' }}</td>
+                  <td class="num-col">{{ formatWaiterTime(r.avgTimeToServedMs) }}</td>
                 </tr>
               </ng-template>
             </p-table>
           } @else {
-            <div class="empty-block">No completed waiter orders yet today</div>
+            <div class="empty-block">No completed orders in this period</div>
           }
         </p-card>
-      }
+      } -->
     </div>
   }
 </div>

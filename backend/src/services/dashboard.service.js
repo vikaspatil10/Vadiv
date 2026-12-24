@@ -244,12 +244,31 @@ const getRevenueTrend = async (branchId, from = null, to = null) => {
   ]);
 };
 
-const getWaiterPerformance = async (branchId) => {
+const getWaiterPerformance = async (branchId, from = null, to = null) => {
   const branchOid = toObjectId(branchId);
-  const { start, end } = todayRange();
+  let { start, end } = todayRange();
+  if (from && to) {
+    const startStr = /^\d{4}-\d{2}-\d{2}$/.test(String(from)) ? `${from}T00:00:00.000+05:30` : String(from);
+    const endStr = /^\d{4}-\d{2}-\d{2}$/.test(String(to)) ? `${to}T23:59:59.999+05:30` : String(to);
+    const parsedStart = new Date(startStr);
+    const parsedEnd = new Date(endStr);
+    if (!Number.isNaN(parsedStart.getTime()) && !Number.isNaN(parsedEnd.getTime())) {
+      start = parsedStart;
+      end = parsedEnd;
+    }
+  }
 
   return Order.aggregate([
-    { $match: { branchId: branchOid, status: 'completed', completedAt: { $gte: start, $lte: end } } },
+    {
+      $match: {
+        branchId: branchOid,
+        status: 'completed',
+        $or: [
+          { completedAt: { $gte: start, $lte: end } },
+          { completedAt: { $exists: false }, createdAt: { $gte: start, $lte: end } },
+        ],
+      },
+    },
     {
       $lookup: {
         from: 'bills',
@@ -263,12 +282,30 @@ const getWaiterPerformance = async (branchId) => {
       $group: {
         _id: '$waiterId',
         ordersServed: { $sum: 1 },
-        totalRevenue: { $sum: { $ifNull: ['$bill.grandTotal', 0] } },
+        totalRevenue: {
+          $sum: {
+            $cond: [
+              { $eq: ['$bill.status', 'paid'] },
+              { $ifNull: ['$bill.grandTotal', 0] },
+              0,
+            ],
+          },
+        },
         totalTimeMs: {
           $sum: {
-            $subtract: [
-              { $ifNull: ['$completedAt', new Date()] },
-              '$createdAt',
+            $ifNull: [
+              '$occupiedDurationMs',
+              {
+                $max: [
+                  0,
+                  {
+                    $subtract: [
+                      { $ifNull: ['$completedAt', '$createdAt'] },
+                      '$createdAt',
+                    ],
+                  },
+                ],
+              },
             ],
           },
         },
@@ -288,11 +325,13 @@ const getWaiterPerformance = async (branchId) => {
         waiterId: '$_id',
         waiterName: '$waiter.name',
         ordersServed: 1,
+        totalRevenue: 1,
         avgOrderValue: { $cond: [{ $gt: ['$ordersServed', 0] }, { $divide: ['$totalRevenue', '$ordersServed'] }, 0] },
         avgTimeToServedMs: { $cond: [{ $gt: ['$ordersServed', 0] }, { $divide: ['$totalTimeMs', '$ordersServed'] }, 0] },
         _id: 0,
       },
     },
+    { $sort: { ordersServed: -1, totalRevenue: -1 } },
   ]);
 };
 

@@ -1,7 +1,8 @@
-import { Component, OnInit, ChangeDetectionStrategy, computed, inject, signal } from '@angular/core';
+import { Component, OnInit, ChangeDetectionStrategy, DestroyRef, computed, inject, signal } from '@angular/core';
 import { DatePipe, DecimalPipe, TitleCasePipe } from '@angular/common';
 import { ActivatedRoute, Router } from '@angular/router';
 import { FormBuilder, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ButtonModule } from 'primeng/button';
 import { CardModule } from 'primeng/card';
 import { DialogService } from 'primeng/dynamicdialog';
@@ -10,8 +11,11 @@ import { SelectModule } from 'primeng/select';
 import { TableModule } from 'primeng/table';
 import { BillingService } from '../billing.service';
 import { AppSettingsService } from '../../../core/services/app-settings.service';
+import { OrderChangeRequest, OrderChangeRequestService } from '../../../core/services/order-change-request.service';
+import { SocketService } from '../../../core/services/socket.service';
 import { ThermalPrinterService } from '../../../core/services/thermal-printer.service';
 import { ToastService } from '../../../core/services/toast.service';
+import { ConfirmDialogComponent } from '../../../shared/components/confirm-dialog/confirm-dialog.component';
 import { PrinterSettingsDialogComponent } from '../../../shared/components/printer-settings-dialog/printer-settings-dialog.component';
 import { LoadingSpinnerComponent } from '../../../shared/components/loading-spinner/loading-spinner.component';
 import { StatusBadgeComponent } from '../../../shared/components/status-badge/status-badge.component';
@@ -46,9 +50,13 @@ export class BillingGenerateComponent implements OnInit {
   private readonly dialog = inject(DialogService);
   private readonly toast = inject(ToastService);
   private readonly appSettings = inject(AppSettingsService);
+  private readonly changeReqService = inject(OrderChangeRequestService);
+  private readonly socketService = inject(SocketService);
+  private readonly destroyRef = inject(DestroyRef);
 
   orderId = '';
   readonly bill = signal<any>(null);
+  readonly pendingRequests = signal<OrderChangeRequest[]>([]);
   readonly loading = signal(true);
   readonly errorMsg = signal('');
   readonly paying = signal(false);
@@ -122,6 +130,32 @@ export class BillingGenerateComponent implements OnInit {
     }
 
     this.loadOrAutoGenerateBill();
+    this.loadPendingRequests();
+
+    this.socketService.on<{ request: any }>('order:change_requested').pipe(
+      takeUntilDestroyed(this.destroyRef),
+    ).subscribe(({ request }) => {
+      if (String(request?.orderId) === String(this.orderId)) this.loadPendingRequests();
+    });
+
+    this.socketService.on<{ request: any }>('order:change_resolved').pipe(
+      takeUntilDestroyed(this.destroyRef),
+    ).subscribe(({ request }) => {
+      if (String(request?.orderId) === String(this.orderId)) {
+        this.loadPendingRequests();
+        if (request?.status === 'approved') {
+          this.loadOrAutoGenerateBill();
+        }
+      }
+    });
+  }
+
+  private loadPendingRequests(): void {
+    if (!this.orderId) return;
+    this.changeReqService.list({ status: 'pending', orderId: this.orderId }, true).subscribe({
+      next: res => this.pendingRequests.set(res.data || []),
+      error: () => { /* ignore */ },
+    });
   }
 
   private loadOrAutoGenerateBill(): void {
@@ -196,6 +230,14 @@ export class BillingGenerateComponent implements OnInit {
   pay(): void {
     const b = this.bill();
     if (!b || this.paying() || this.payForm.invalid) return;
+    if (this.pendingRequests().length > 0 && b.status === 'unpaid') {
+      this.toast.error('Resolve pending change request (Approve/Reject) before collecting payment');
+      return;
+    }
+    this.executePayment(b);
+  }
+
+  private executePayment(b: any): void {
     this.paying.set(true);
     const { method, amount } = this.payForm.value;
     this.billingService.recordPayment(b._id, [{ method, amount }]).subscribe({
@@ -223,6 +265,10 @@ export class BillingGenerateComponent implements OnInit {
   async print(): Promise<void> {
     const b = this.bill();
     if (!b || this.printing()) return;
+    if (this.pendingRequests().length > 0 && b.status === 'unpaid') {
+      this.toast.error('Resolve pending change request (Approve/Reject) before printing the bill');
+      return;
+    }
     this.printing.set(true);
     try {
       await this.printer.printBill(b);

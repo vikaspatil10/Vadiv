@@ -15,7 +15,9 @@ import { MenuService, matchesMenuSearch } from '../../menu/menu.service';
 import { TableService } from '../../tables/table.service';
 import { SocketService } from '../../../core/services/socket.service';
 import { AuthService } from '../../../core/services/auth.service';
+import { OrderChangeRequestService } from '../../../core/services/order-change-request.service';
 import { ToastService } from '../../../core/services/toast.service';
+import { ChangeRequestDialogComponent } from '../../../shared/components/change-request-dialog/change-request-dialog.component';
 import { ConfirmDialogComponent } from '../../../shared/components/confirm-dialog/confirm-dialog.component';
 import { KotPrintDialogComponent } from '../../../shared/components/kot-print-dialog/kot-print-dialog.component';
 import { LoadingSpinnerComponent } from '../../../shared/components/loading-spinner/loading-spinner.component';
@@ -69,6 +71,7 @@ export class OrderEntryComponent implements OnInit {
   private readonly tableService = inject(TableService);
   private readonly socketService = inject(SocketService);
   private readonly authService = inject(AuthService);
+  private readonly changeReqService = inject(OrderChangeRequestService);
   private readonly toast = inject(ToastService);
   private readonly dialog = inject(DialogService);
   private readonly destroyRef = inject(DestroyRef);
@@ -94,6 +97,7 @@ export class OrderEntryComponent implements OnInit {
   readonly loadingMenu = signal(true);
   readonly loadingOrder = signal(false);
   readonly updatingItemId = signal<string | null>(null);
+  readonly pendingItemReqIds = signal<Set<string>>(new Set());
   readonly mobileView = signal<'menu' | 'cart'>('menu');
   readonly nowMs = signal(Date.now());
   readonly canBill = computed(() => ['counter_staff', 'admin', 'super_admin'].includes(this.authService.currentUser()?.role || ''));
@@ -275,6 +279,23 @@ export class OrderEntryComponent implements OnInit {
       }
     });
 
+    this.socketService.on<{ request: any; order?: any }>('order:change_resolved').pipe(
+      takeUntilDestroyed(this.destroyRef),
+    ).subscribe(({ request, order }) => {
+      if (String(this.activeOrder()?._id) === String(request?.orderId)) {
+        if (order && request?.status === 'approved') this.activeOrder.set(order);
+        this.loadPendingItemRequests(request.orderId);
+      }
+    });
+
+    this.socketService.on<{ request: any }>('order:change_requested').pipe(
+      takeUntilDestroyed(this.destroyRef),
+    ).subscribe(({ request }) => {
+      if (String(this.activeOrder()?._id) === String(request?.orderId)) {
+        this.loadPendingItemRequests(request.orderId);
+      }
+    });
+
     this.socketService.connected.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(connected => {
       const table = this.selectedTable();
       if (connected && table) this.refreshActiveOrder(table);
@@ -291,6 +312,7 @@ export class OrderEntryComponent implements OnInit {
         const order = r.data;
         if (!order) return;
         this.activeOrder.set(order);
+        this.loadPendingItemRequests(order._id);
         this.orderType.set(order.orderType || (order.tableId ? 'dine_in' : 'parcel'));
         this.mobileView.set('menu');
         if (order.orderType !== 'parcel' && order.tableId) {
@@ -479,6 +501,37 @@ export class OrderEntryComponent implements OnInit {
 
   countByCat(catId: string): number {
     return this.allItems().filter(i => (i.categoryId?._id || i.categoryId) === catId).length;
+  }
+
+  private loadPendingItemRequests(orderId: string): void {
+    if (!orderId) {
+      this.pendingItemReqIds.set(new Set());
+      return;
+    }
+    this.changeReqService.list({ status: 'pending', orderId }, true).subscribe({
+      next: res => {
+        const ids = new Set<string>(
+          (res.data || []).map(r => r.itemId || '').filter(Boolean),
+        );
+        this.pendingItemReqIds.set(ids);
+      },
+      error: () => { /* ignore */ },
+    });
+  }
+
+  requestItemChange(item: any): void {
+    const order = this.activeOrder();
+    if (!order || !item) return;
+    const ref = this.dialog.open(ChangeRequestDialogComponent, {
+      header: 'Request Change (Admin Approval)',
+      width: '400px',
+      modal: true,
+      dismissableMask: true,
+      data: { orderId: order._id, item },
+    });
+    ref?.onClose.subscribe(created => {
+      if (created) this.loadPendingItemRequests(order._id);
+    });
   }
 
   incExisting(item: any): void {

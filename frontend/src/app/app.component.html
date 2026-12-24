@@ -147,6 +147,19 @@
 
         <span class="user-label">{{ user()?.name }} ({{ user()?.role?.replace('_', ' ') | titlecase }})</span>
 
+        @if (isAdminOrSuper()) {
+          <span style="position:relative;display:inline-flex;align-items:center">
+            <p-button icon="pi pi-bell" size="small" [text]="true" styleClass="toolbar-icon-btn"
+              pTooltip="Change Requests" tooltipPosition="bottom" ariaLabel="Order Change Requests"
+              (onClick)="openChangeRequests()"></p-button>
+            @if (pendingChangeCount() > 0) {
+              <span (click)="openChangeRequests()"
+                style="position:absolute;top:0;right:0;min-width:17px;height:17px;padding:0 4px;border-radius:999px;background:#dc2626;color:#fff;font-size:10.5px;font-weight:700;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;line-height:1">
+                {{ pendingChangeCount() }}
+              </span>
+            }
+          </span>
+        }
         @if (user()?.role === 'waiter') {
           <p-button icon="pi pi-home" size="small" [text]="true" styleClass="toolbar-icon-btn"
             pTooltip="Tables" tooltipPosition="bottom" ariaLabel="Go to Tables" (onClick)="goToTables()"></p-button>

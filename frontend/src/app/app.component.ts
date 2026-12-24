@@ -14,9 +14,11 @@ import { TooltipModule } from 'primeng/tooltip';
 import { AuthService } from './core/services/auth.service';
 import { AppSettingsService } from './core/services/app-settings.service';
 import { LoadingService } from './core/services/loading.service';
+import { OrderChangeRequestService } from './core/services/order-change-request.service';
 import { SocketService } from './core/services/socket.service';
 import { ToastService } from './core/services/toast.service';
 import { ChangePasswordDialogComponent } from './shared/components/change-password-dialog/change-password-dialog.component';
+import { ChangeRequestsQueueDialogComponent } from './shared/components/change-requests-queue-dialog/change-requests-queue-dialog.component';
 import { PrinterSettingsDialogComponent } from './shared/components/printer-settings-dialog/printer-settings-dialog.component';
 
 const ROUTE_TITLES: ReadonlyArray<readonly [string, string]> = [
@@ -61,9 +63,13 @@ export class AppComponent {
   private readonly authService = inject(AuthService);
   private readonly appSettings = inject(AppSettingsService);
   private readonly loadingService = inject(LoadingService);
+  private readonly changeReqService = inject(OrderChangeRequestService);
   private readonly socketService = inject(SocketService);
   private readonly dialog = inject(DialogService);
   private readonly toast = inject(ToastService);
+
+  readonly pendingChangeCount = this.changeReqService.pendingCount;
+  private notifyAudioCtx: AudioContext | null = null;
 
   readonly isAuthPage = signal(true);
   readonly isMobile = signal(window.innerWidth <= 960);
@@ -121,7 +127,28 @@ export class AppComponent {
         untracked(() => {
           this.appSettings.load();
           this.socketService.connect();
+          if (u.role === 'admin' || u.role === 'super_admin') {
+            this.changeReqService.refreshPendingCount();
+          }
         });
+      }
+    });
+
+    this.socketService.on<{ request: any }>('order:change_requested').pipe(
+      takeUntilDestroyed(),
+    ).subscribe(({ request }) => {
+      if (this.isAdminOrSuper()) {
+        this.changeReqService.refreshPendingCount();
+        this.playChangeRequestSound();
+        this.toast.info(`Change request on ${request?.orderNumber || 'order'} from ${request?.requestedByName || 'Waiter'}`);
+      }
+    });
+
+    this.socketService.on('order:change_resolved').pipe(
+      takeUntilDestroyed(),
+    ).subscribe(() => {
+      if (this.isAdminOrSuper()) {
+        this.changeReqService.refreshPendingCount();
       }
     });
   }
@@ -184,6 +211,42 @@ export class AppComponent {
     } else {
       this.router.navigate(['/orders/new']);
     }
+  }
+
+  private playChangeRequestSound(): void {
+    if (localStorage.getItem('notify_sound') === 'off') return;
+    try {
+      if (!this.notifyAudioCtx || this.notifyAudioCtx.state === 'closed') {
+        this.notifyAudioCtx = new AudioContext();
+      }
+      const ctx = this.notifyAudioCtx;
+      if (ctx.state === 'suspended') {
+        ctx.resume().catch(() => { /* ignore autoplay restriction */ });
+      }
+      const now = ctx.currentTime;
+      [660, 880].forEach((freq, i) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.value = freq;
+        gain.gain.setValueAtTime(0.18, now + i * 0.16);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.16 + 0.18);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(now + i * 0.16);
+        osc.stop(now + i * 0.16 + 0.18);
+      });
+    } catch { /* ignore */ }
+  }
+
+  openChangeRequests(): void {
+    this.closeMobileNav();
+    this.dialog.open(ChangeRequestsQueueDialogComponent, {
+      header: 'Order Change Requests',
+      width: '520px',
+      modal: true,
+      dismissableMask: true,
+    });
   }
 
   openPrinterSettings(): void {

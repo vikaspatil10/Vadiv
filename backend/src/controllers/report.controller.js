@@ -28,6 +28,11 @@ const getTaxReportHandler = asyncHandler(async (req, res) => {
   return successResponse(res, data, 'Tax report retrieved');
 });
 
+const getExceptionsReportHandler = asyncHandler(async (req, res) => {
+  const data = await reportService.getExceptionsReport({ ...req.query, branchId: req.branchId });
+  return successResponse(res, data, 'Exceptions report retrieved');
+});
+
 const exportReportHandler = asyncHandler(async (req, res) => {
   const { reportType, format = 'pdf', from, to, tz } = req.query;
 
@@ -47,6 +52,7 @@ const exportReportHandler = asyncHandler(async (req, res) => {
       'payment-methods': reportService.getPaymentMethods,
       'cancelled-orders': reportService.getCancelledOrders,
       'tax': reportService.getTaxReport,
+      'exceptions': reportService.getExceptionsReport,
     };
     const fn = reportMap[reportType];
     if (!fn) {
@@ -74,5 +80,6 @@ module.exports = {
   getPaymentMethodsHandler,
   getCancelledOrdersHandler,
   getTaxReportHandler,
+  getExceptionsReportHandler,
   exportReportHandler,
 };

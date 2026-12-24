@@ -14,6 +14,7 @@ export class ReportService {
   getPaymentMethods(p: Record<string, string>): Observable<ApiResponse<unknown[]>> { return this.http.get<ApiResponse<unknown[]>>(`${this.url}/payment-methods`, { params: p }); }
   getCancelledOrders(p: Record<string, string>): Observable<ApiResponse<unknown[]>> { return this.http.get<ApiResponse<unknown[]>>(`${this.url}/cancelled-orders`, { params: p }); }
   getTaxReport(p: Record<string, string>): Observable<ApiResponse<unknown[]>> { return this.http.get<ApiResponse<unknown[]>>(`${this.url}/tax`, { params: p }); }
+  getExceptions(p: Record<string, string>): Observable<ApiResponse<unknown[]>> { return this.http.get<ApiResponse<unknown[]>>(`${this.url}/exceptions`, { params: p }); }
 
   exportReport(params: Record<string, string>): Observable<Blob> {
     return this.http.get(`${this.url}/export`, { params, responseType: 'blob' });

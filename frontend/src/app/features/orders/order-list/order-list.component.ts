@@ -343,7 +343,7 @@ export class OrderListComponent implements OnInit {
   }
 
   canCancel(order: any): boolean {
-    if (!['waiter', 'admin', 'super_admin', 'counter_staff'].includes(this.role())) return false;
+    if (!['admin', 'super_admin', 'counter_staff'].includes(this.role())) return false;
     return ACTIVE_STATUSES.includes(order.status);
   }
 

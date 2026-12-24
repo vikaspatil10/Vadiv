@@ -315,7 +315,12 @@
         <!-- Items list: Existing Order Items + New Cart Items -->
         <div class="cart-items">
           @if (activeOrderItems().length > 0) {
-            <div class="section-sub">Current Order Items ({{ activeOrderItems().length }})</div>
+            <div class="section-sub">
+              Current Order Items ({{ activeOrderItems().length }})
+              @if (!isAdmin()) {
+                <span style="margin-left:6px;font-size:11px;font-weight:500;color:#64748b">· Locked (ask Admin to edit/remove)</span>
+              }
+            </div>
             @for (item of activeOrderItems(); track item._id || $index) {
               <div class="cart-row existing-row">
                 <div style="flex:1;min-width:0">
@@ -327,14 +332,32 @@
                     }
                   </div>
                 </div>
-                @if (item.status === 'pending' || isAdmin()) {
+                @if (isAdmin()) {
                   <div class="qty-ctrl">
                     <button class="qty-btn" [disabled]="updatingItemId() === item._id" (click)="decExisting(item)">−</button>
                     <span class="qty-num">{{ item.quantity }}</span>
                     <button class="qty-btn" [disabled]="updatingItemId() === item._id" (click)="incExisting(item)">+</button>
                   </div>
                 } @else {
-                  <span style="font-size:12px;font-weight:700">×{{ item.quantity }}</span>
+                  <div style="display:inline-flex;align-items:center;gap:6px">
+                    <span style="display:inline-flex;align-items:center;gap:3px;font-size:12px;font-weight:700;color:#475569" title="Saved item — ask Admin to modify or cancel">
+                      <i class="pi pi-lock" style="font-size:10px;color:#94a3b8"></i>
+                      ×{{ item.quantity }}
+                    </span>
+                    @if (activeOrder()?.status !== 'completed' && activeOrder()?.status !== 'cancelled') {
+                      @if (pendingItemReqIds().has(item._id)) {
+                        <span style="font-size:10px;font-weight:700;padding:2px 6px;border-radius:999px;background:#fef3c7;color:#b45309;border:1px solid #fcd34d" title="Waiting for Admin approval">
+                          Pending
+                        </span>
+                      } @else {
+                        <button type="button" (click)="requestItemChange(item)"
+                          title="Request Admin to change quantity or remove item"
+                          style="border:1px solid #cbd5e1;background:#fff;color:#475569;border-radius:6px;width:24px;height:24px;display:inline-flex;align-items:center;justify-content:center;cursor:pointer">
+                          <i class="pi pi-flag" style="font-size:11px"></i>
+                        </button>
+                      }
+                    }
+                  </div>
                 }
               </div>
             }

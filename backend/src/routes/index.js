@@ -25,6 +25,9 @@ router.use('/menu/items', require('./menuItem.routes'));
 // ── Orders ────────────────────────────────────────────────────────────────────
 router.use('/orders', require('./order.routes'));
 
+// ── Order Change Requests (Waiter → Admin approval queue) ─────────────────────
+router.use('/order-change-requests', require('./orderChangeRequest.routes'));
+
 // ── KDS ───────────────────────────────────────────────────────────────────────
 router.use('/kds', require('./kds.routes'));
 

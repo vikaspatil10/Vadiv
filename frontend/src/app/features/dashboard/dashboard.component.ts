@@ -90,6 +90,7 @@ export class DashboardComponent implements OnInit {
   readonly paymentMethods = signal<any[]>([]);
   readonly taxRows = signal<any[]>([]);
   readonly cancelledOrders = signal<any[]>([]);
+  readonly exceptions = signal<any[]>([]);
   readonly waiterPerf = signal<any[]>([]);
   readonly liveOrders = signal<any[]>([]);
 
@@ -444,13 +445,17 @@ export class DashboardComponent implements OnInit {
       payments: this.reportService.getPaymentMethods(params).pipe(catchError(() => of({ data: [] }))),
       tax: this.reportService.getTaxReport(params).pipe(catchError(() => of({ data: [] }))),
       cancelled: this.reportService.getCancelledOrders(params).pipe(catchError(() => of({ data: [] }))),
+      exceptions: this.reportService.getExceptions(params).pipe(catchError(() => of({ data: [] }))),
+      // waiters: this.dashService.getWaiterPerformance({ from, to }).pipe(catchError(() => of({ data: [] }))),
     }).subscribe({
-      next: ({ trend, items, payments, tax, cancelled }) => {
+      next: ({ trend, items, payments, tax, cancelled, exceptions }) => {
         this.revenueTrend.set((trend as any)?.data || []);
         this.itemSales.set((items as any)?.data || []);
         this.paymentMethods.set((payments as any)?.data || []);
         this.taxRows.set((tax as any)?.data || []);
         this.cancelledOrders.set((cancelled as any)?.data || []);
+        this.exceptions.set((exceptions as any)?.data || []);
+        // this.waiterPerf.set((waiters as any)?.data || []);
         this.loadingRange.set(false);
         this.refreshing.set(false);
       },
@@ -495,6 +500,10 @@ export class DashboardComponent implements OnInit {
     const raw = String(table?.tableNumber ?? table ?? '').trim();
     if (!raw) return 'Table';
     return /^table\b/i.test(raw) ? raw : `Table ${raw}`;
+  }
+
+  formatWaiterTime(ms: number | null | undefined): string {
+    return formatDurationReadable(ms);
   }
 
   avgTableTimeDisplay(): string {

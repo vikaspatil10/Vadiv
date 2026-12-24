@@ -261,12 +261,37 @@ const generateExcel = async (reportType, data) => {
   return workbook.xlsx.writeBuffer();
 };
 
+const getExceptionsReport = async ({ branchId, from, to, tz }) => {
+  const OrderChangeRequest = require('../models/OrderChangeRequest');
+  const timeZone = resolveTimeZone(tz);
+  const reviewedAtRange = dateFilter(from, to, timeZone);
+  const match = { branchId: toObjectId(branchId), status: 'approved' };
+  if (reviewedAtRange) match.reviewedAt = reviewedAtRange;
+
+  return OrderChangeRequest.aggregate([
+    { $match: match },
+    {
+      $group: {
+        _id: '$requestedBy',
+        waiter: { $first: { $ifNull: ['$requestedByName', 'Staff'] } },
+        removals: { $sum: { $cond: [{ $eq: ['$requestType', 'remove_item'] }, 1, 0] } },
+        qtyChanges: { $sum: { $cond: [{ $eq: ['$requestType', 'update_quantity'] }, 1, 0] } },
+        orderCancels: { $sum: { $cond: [{ $eq: ['$requestType', 'cancel_order'] }, 1, 0] } },
+        totalChanges: { $sum: 1 },
+      },
+    },
+    { $project: { _id: 0, waiter: 1, removals: 1, qtyChanges: 1, orderCancels: 1, totalChanges: 1 } },
+    { $sort: { totalChanges: -1, waiter: 1 } },
+  ]);
+};
+
 module.exports = {
   getSalesSummary,
   getItemSales,
   getPaymentMethods,
   getCancelledOrders,
   getTaxReport,
+  getExceptionsReport,
   generatePdf,
   generateExcel,
 };

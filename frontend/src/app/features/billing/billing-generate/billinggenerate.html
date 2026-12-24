@@ -9,6 +9,28 @@
       <p-button label="Back to Orders" icon="pi pi-arrow-left" size="small" (onClick)="router.navigate(['/orders'])"></p-button>
     </p-card>
   } @else if (bill(); as b) {
+    @if (pendingRequests().length > 0 && b.status === 'unpaid') {
+      <div class="no-print" style="margin-bottom:12px;padding:10px 14px;border-radius:10px;background:#fffbeb;border:1.5px solid #f59e0b;color:#92400e;font-size:13px">
+        <div style="font-weight:700;display:flex;align-items:center;gap:6px;margin-bottom:4px">
+          <i class="pi pi-exclamation-triangle"></i>
+          Pending Change Request from Waiter ({{ pendingRequests().length }}) — Admin approval needed before collecting payment
+        </div>
+        @for (r of pendingRequests(); track r._id) {
+          <div style="font-size:12.5px;margin-top:3px">
+            •
+            @if (r.requestType === 'remove_item') {
+              <strong>Remove {{ r.itemName }}</strong> (×{{ r.currentQuantity }})
+            } @else if (r.requestType === 'update_quantity') {
+              <strong>{{ r.itemName }}: {{ r.currentQuantity }} → {{ r.requestedQuantity }}</strong>
+            } @else {
+              <strong>Cancel Order</strong>
+            }
+            — {{ r.reason }} (by {{ r.requestedByName || 'Waiter' }})
+          </div>
+        }
+      </div>
+    }
+
     <section class="print-area">
 
       <!-- Bill header -->
@@ -211,7 +233,7 @@
               type="submit"
               size="small"
               [loading]="paying()"
-              [disabled]="payForm.invalid || paying()"
+              [disabled]="payForm.invalid || paying() || pendingRequests().length > 0"
               styleClass="collect-pay-btn"></p-button>
           </div>
 
@@ -267,7 +289,7 @@
       <p-button label="Back to Orders" icon="pi pi-arrow-left" size="small" [outlined]="true"
         (onClick)="router.navigate(['/orders'])"></p-button>
       <p-button [label]="printing() ? 'Printing…' : 'Print Receipt'" icon="pi pi-print" size="small"
-        [loading]="printing()" [disabled]="printing()" (onClick)="print()"></p-button>
+        [loading]="printing()" [disabled]="printing() || (b.status === 'unpaid' && pendingRequests().length > 0)" (onClick)="print()"></p-button>
     </div>
 
     <footer class="invoice-footer">{{ invoiceFooter() }}</footer>
