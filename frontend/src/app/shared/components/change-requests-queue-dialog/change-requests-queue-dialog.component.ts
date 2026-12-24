@@ -2,7 +2,7 @@ import { ChangeDetectionStrategy, Component, DestroyRef, OnInit, inject, signal 
 import { DatePipe } from '@angular/common';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ButtonModule } from 'primeng/button';
-import { DynamicDialogRef } from 'primeng/dynamicdialog';
+import { DynamicDialogConfig, DynamicDialogRef } from 'primeng/dynamicdialog';
 import { OrderChangeRequest, OrderChangeRequestService } from '../../../core/services/order-change-request.service';
 import { SocketService } from '../../../core/services/socket.service';
 import { ToastService } from '../../../core/services/toast.service';
@@ -49,7 +49,7 @@ import { LoadingSpinnerComponent } from '../loading-spinner/loading-spinner.comp
 
             <div style="margin-top:4px;font-size:12px;color:#475569">
               <strong>By:</strong> {{ r.requestedByName || 'Waiter' }} ·
-              <strong>Reason:</strong> {{ r.reason }}
+              <!-- <strong>Reason:</strong> {{ r.reason }} -->
             </div>
 
             <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:8px">
@@ -82,10 +82,13 @@ import { LoadingSpinnerComponent } from '../loading-spinner/loading-spinner.comp
 })
 export class ChangeRequestsQueueDialogComponent implements OnInit {
   readonly dialogRef = inject(DynamicDialogRef);
+  private readonly config = inject(DynamicDialogConfig);
   private readonly service = inject(OrderChangeRequestService);
   private readonly socketService = inject(SocketService);
   private readonly toast = inject(ToastService);
   private readonly destroyRef = inject(DestroyRef);
+
+  private readonly orderId: string | undefined = this.config.data?.orderId || undefined;
 
   readonly loading = signal(true);
   readonly busyId = signal<string | null>(null);
@@ -98,7 +101,9 @@ export class ChangeRequestsQueueDialogComponent implements OnInit {
   }
 
   load(): void {
-    this.service.list({ status: 'pending' }, true).subscribe({
+    const params: { status: string; orderId?: string } = { status: 'pending' };
+    if (this.orderId) params.orderId = this.orderId;
+    this.service.list(params, true).subscribe({
       next: res => {
         this.requests.set(res.data || []);
         this.loading.set(false);
@@ -112,9 +117,13 @@ export class ChangeRequestsQueueDialogComponent implements OnInit {
     this.service.approve(req._id).subscribe({
       next: () => {
         this.busyId.set(null);
-        this.requests.update(list => list.filter(item => item._id !== req._id));
+        const remaining = this.requests().filter(item => item._id !== req._id);
+        this.requests.set(remaining);
         this.service.refreshPendingCount();
         this.toast.success(`Approved request for ${req.orderNumber}`);
+        if (this.orderId && remaining.length === 0) {
+          this.dialogRef.close({ resolved: true });
+        }
       },
       error: err => {
         this.busyId.set(null);
@@ -128,9 +137,13 @@ export class ChangeRequestsQueueDialogComponent implements OnInit {
     this.service.reject(req._id).subscribe({
       next: () => {
         this.busyId.set(null);
-        this.requests.update(list => list.filter(item => item._id !== req._id));
+        const remaining = this.requests().filter(item => item._id !== req._id);
+        this.requests.set(remaining);
         this.service.refreshPendingCount();
         this.toast.info(`Rejected request for ${req.orderNumber} — order kept as is`);
+        if (this.orderId && remaining.length === 0) {
+          this.dialogRef.close({ resolved: true });
+        }
       },
       error: err => {
         this.busyId.set(null);

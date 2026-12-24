@@ -12,6 +12,8 @@ import { SelectModule } from 'primeng/select';
 import { TooltipModule } from 'primeng/tooltip';
 import { OrderService } from '../order.service';
 import { SocketService } from '../../../core/services/socket.service';
+import { OrderChangeRequest, OrderChangeRequestService } from '../../../core/services/order-change-request.service';
+import { ChangeRequestsQueueDialogComponent } from '../../../shared/components/change-requests-queue-dialog/change-requests-queue-dialog.component';
 import { ConfirmDialogComponent } from '../../../shared/components/confirm-dialog/confirm-dialog.component';
 import { KotPrintDialogComponent } from '../../../shared/components/kot-print-dialog/kot-print-dialog.component';
 import { LoadingSpinnerComponent } from '../../../shared/components/loading-spinner/loading-spinner.component';
@@ -62,11 +64,13 @@ function parseLocalDateEnd(ymd: string): Date {
 export class OrderListComponent implements OnInit {
   private readonly orderService = inject(OrderService);
   private readonly socketService = inject(SocketService);
+  private readonly changeReqService = inject(OrderChangeRequestService);
   private readonly authService = inject(AuthService);
   private readonly router = inject(Router);
   private readonly toast = inject(ToastService);
   private readonly dialog = inject(DialogService);
   private readonly destroyRef = inject(DestroyRef);
+  private notifyAudioCtx: AudioContext | null = null;
 
   readonly orders = signal<any[]>([]);
   readonly loading = signal(true);
@@ -81,6 +85,17 @@ export class OrderListComponent implements OnInit {
   readonly customToDate = signal<string>(toLocalDateInput(new Date()));
   readonly role = computed(() => this.authService.currentUser()?.role || '');
   readonly isWaiter = computed(() => this.role() === 'waiter');
+  readonly isAdmin = computed(() => ['admin', 'super_admin'].includes(this.role()));
+  readonly pendingRequests = signal<OrderChangeRequest[]>([]);
+  readonly pendingCountByOrder = computed(() => {
+    const map: Record<string, number> = {};
+    for (const req of this.pendingRequests()) {
+      const id = String(req.orderId || '');
+      if (!id) continue;
+      map[id] = (map[id] || 0) + 1;
+    }
+    return map;
+  });
   readonly nowMs = signal(Date.now());
 
   private statusPriority(status: string): number {
@@ -171,6 +186,18 @@ export class OrderListComponent implements OnInit {
     this.socketService.onOrderSplit().pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => {
       this.load();
     });
+    this.socketService.on('order:change_requested').pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => {
+      if (this.isAdmin()) {
+        this.loadPendingChangeRequests();
+        this.playChangeRequestSound();
+      }
+    });
+    this.socketService.on('order:change_resolved').pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => {
+      if (this.isAdmin()) {
+        this.loadPendingChangeRequests();
+        this.load(true);
+      }
+    });
     this.socketService.fallbackPoll(10000, 45000).pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => this.load(true));
     fromEvent(window, 'focus').pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => this.load(true));
   }
@@ -246,6 +273,66 @@ export class OrderListComponent implements OnInit {
         this.loading.set(false);
       },
       error: () => this.loading.set(false),
+    });
+
+    if (this.isAdmin()) {
+      this.loadPendingChangeRequests();
+    }
+  }
+
+  private playChangeRequestSound(): void {
+    if (localStorage.getItem('notify_sound') === 'off') return;
+    try {
+      if (!this.notifyAudioCtx || this.notifyAudioCtx.state === 'closed') {
+        this.notifyAudioCtx = new AudioContext();
+      }
+      const ctx = this.notifyAudioCtx;
+      if (ctx.state === 'suspended') {
+        ctx.resume().catch(() => { /* ignore autoplay restriction */ });
+      }
+      const now = ctx.currentTime;
+      [660, 880].forEach((freq, i) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.value = freq;
+        gain.gain.setValueAtTime(0.18, now + i * 0.16);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.16 + 0.18);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(now + i * 0.16);
+        osc.stop(now + i * 0.16 + 0.18);
+      });
+    } catch { /* ignore */ }
+  }
+
+  private loadPendingChangeRequests(): void {
+    this.changeReqService.list({ status: 'pending' }, true).subscribe({
+      next: res => this.pendingRequests.set(res.data || []),
+      error: () => { /* ignore */ },
+    });
+  }
+
+  pendingChangeCount(orderId: string): number {
+    if (!this.isAdmin() || !orderId) return 0;
+    return this.pendingCountByOrder()[String(orderId)] || 0;
+  }
+
+  openOrderChangeRequests(order: any, event?: Event): void {
+    event?.stopPropagation();
+    const target = order.orderType === 'parcel' || !order.tableId
+      ? 'Parcel'
+      : this.formatTableLabel(order.tableId);
+    const ref = this.dialog.open(ChangeRequestsQueueDialogComponent, {
+      header: `Edit Requests · ${order.orderNumber} (${target})`,
+      width: '500px',
+      modal: true,
+      dismissableMask: true,
+      data: { orderId: order._id },
+    });
+    ref?.onClose.subscribe(() => {
+      this.loadPendingChangeRequests();
+      this.load(true);
     });
   }
 

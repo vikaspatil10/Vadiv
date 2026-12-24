@@ -45,24 +45,41 @@ const createRequest = async (orderId, payload, actor, branchId) => {
     itemName = item.menuItemSnapshot?.name || 'Item';
     currentQuantity = Number(item.quantity) || 1;
 
+    const existing = await OrderChangeRequest.findOne({
+      branchId,
+      orderId,
+      itemId,
+      status: 'pending',
+    });
+
     if (requestType === 'update_quantity') {
       finalRequestedQty = Number(requestedQuantity);
       if (!Number.isInteger(finalRequestedQty) || finalRequestedQty < 1) {
         throw new ValidationError('Requested quantity must be at least 1');
       }
       if (finalRequestedQty === currentQuantity) {
+        if (existing) {
+          const reverted = existing.toObject();
+          reverted.orderId = existing.orderId.toString();
+          reverted.itemId = existing.itemId ? existing.itemId.toString() : null;
+          await OrderChangeRequest.deleteOne({ _id: existing._id });
+          emitToBranch(branchId, 'order:change_resolved', { request: { ...reverted, status: 'rejected' } });
+          return { ...reverted, reverted: true };
+        }
         throw new ValidationError('Requested quantity must be different from current quantity');
       }
     }
 
-    const dup = await OrderChangeRequest.findOne({
-      branchId,
-      orderId,
-      itemId,
-      status: 'pending',
-    }).lean();
-    if (dup) {
-      throw new ConflictError('A change request for this item is already pending Admin approval');
+    if (existing) {
+      existing.requestType = requestType;
+      existing.itemName = itemName;
+      existing.currentQuantity = currentQuantity;
+      existing.requestedQuantity = finalRequestedQty;
+      existing.reason = cleanReason;
+      await existing.save();
+      const updated = existing.toObject();
+      emitToBranch(branchId, 'order:change_requested', { request: updated });
+      return updated;
     }
   } else {
     const dup = await OrderChangeRequest.findOne({

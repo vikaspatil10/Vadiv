@@ -101,7 +101,7 @@
     <div class="order-grid">
       @for (order of filteredOrders(); track order._id) { 
         <p-card
-          styleClass="order-card {{ canEditOrder(order) ? 'clickable-card' : '' }}"
+          styleClass="order-card {{ canEditOrder(order) ? 'clickable-card' : '' }} {{ pendingChangeCount(order._id) > 0 ? 'has-pending-change' : '' }}"
           [style]="{ 'border-top': '5px solid ' + statusColor(order.status), 'background-color': statusCardBg(order.status) }"
           (click)="openOrder(order)">
 
@@ -181,6 +181,19 @@
                 [loading]="cancellingId() === order._id"
                 [disabled]="cancellingId() === order._id"
                 (onClick)="cancelOrder(order, $event)" />
+            }
+
+            @if (pendingChangeCount(order._id) > 0) {
+              <button
+                type="button"
+                class="change-req-icon-btn"
+                [pTooltip]="pendingChangeCount(order._id) === 1 ? '1 edit request — Review' : pendingChangeCount(order._id) + ' edit requests — Review'"
+                tooltipPosition="top"
+                aria-label="Review edit requests"
+                (click)="openOrderChangeRequests(order, $event)">
+                <i class="pi pi-bell"></i>
+                <span class="change-req-badge">{{ pendingChangeCount(order._id) }}</span>
+              </button>
             }
           </div>
 

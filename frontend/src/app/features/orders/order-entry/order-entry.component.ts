@@ -15,7 +15,7 @@ import { MenuService, matchesMenuSearch } from '../../menu/menu.service';
 import { TableService } from '../../tables/table.service';
 import { SocketService } from '../../../core/services/socket.service';
 import { AuthService } from '../../../core/services/auth.service';
-import { OrderChangeRequestService } from '../../../core/services/order-change-request.service';
+import { OrderChangeRequest, OrderChangeRequestService } from '../../../core/services/order-change-request.service';
 import { ToastService } from '../../../core/services/toast.service';
 import { ChangeRequestDialogComponent } from '../../../shared/components/change-request-dialog/change-request-dialog.component';
 import { ConfirmDialogComponent } from '../../../shared/components/confirm-dialog/confirm-dialog.component';
@@ -98,6 +98,7 @@ export class OrderEntryComponent implements OnInit {
   readonly loadingOrder = signal(false);
   readonly updatingItemId = signal<string | null>(null);
   readonly pendingItemReqIds = signal<Set<string>>(new Set());
+  readonly pendingItemReqs = signal<Record<string, OrderChangeRequest>>({});
   readonly mobileView = signal<'menu' | 'cart'>('menu');
   readonly nowMs = signal(Date.now());
   readonly canBill = computed(() => ['counter_staff', 'admin', 'super_admin'].includes(this.authService.currentUser()?.role || ''));
@@ -506,16 +507,70 @@ export class OrderEntryComponent implements OnInit {
   private loadPendingItemRequests(orderId: string): void {
     if (!orderId) {
       this.pendingItemReqIds.set(new Set());
+      this.pendingItemReqs.set({});
       return;
     }
     this.changeReqService.list({ status: 'pending', orderId }, true).subscribe({
       next: res => {
-        const ids = new Set<string>(
-          (res.data || []).map(r => r.itemId || '').filter(Boolean),
-        );
+        const list = res.data || [];
+        const map: Record<string, OrderChangeRequest> = {};
+        const ids = new Set<string>();
+        for (const r of list) {
+          if (r.itemId) {
+            map[r.itemId] = r;
+            ids.add(r.itemId);
+          }
+        }
+        this.pendingItemReqs.set(map);
         this.pendingItemReqIds.set(ids);
       },
       error: () => { /* ignore */ },
+    });
+  }
+
+  pendingReqFor(item: any): OrderChangeRequest | null {
+    if (!item?._id) return null;
+    return this.pendingItemReqs()[item._id] || null;
+  }
+
+  displayExistingQty(item: any): number {
+    const req = this.pendingReqFor(item);
+    if (!req) return Number(item?.quantity) || 0;
+    if (req.requestType === 'remove_item') return 0;
+    if (req.requestType === 'update_quantity' && req.requestedQuantity != null) {
+      return Number(req.requestedQuantity);
+    }
+    return Number(item?.quantity) || 0;
+  }
+
+  isPendingItemChange(item: any): boolean {
+    return !!this.pendingReqFor(item);
+  }
+
+  private submitWaiterItemChange(order: any, item: any, nextQty: number): void {
+    if (nextQty < 0) return;
+    this.updatingItemId.set(item._id);
+    const payload = nextQty === 0
+      ? {
+          requestType: 'remove_item' as const,
+          itemId: item._id,
+          reason: 'Removed by waiter',
+        }
+      : {
+          requestType: 'update_quantity' as const,
+          itemId: item._id,
+          requestedQuantity: nextQty,
+          reason: 'Quantity updated by waiter',
+        };
+    this.changeReqService.create(order._id, payload).subscribe({
+      next: () => {
+        this.updatingItemId.set(null);
+        this.loadPendingItemRequests(order._id);
+      },
+      error: err => {
+        this.updatingItemId.set(null);
+        this.toast.error(err?.userMessage || err?.error?.message || 'Could not update item');
+      },
     });
   }
 
@@ -537,6 +592,10 @@ export class OrderEntryComponent implements OnInit {
   incExisting(item: any): void {
     const order = this.activeOrder();
     if (!order) return;
+    if (!this.isAdmin()) {
+      this.submitWaiterItemChange(order, item, this.displayExistingQty(item) + 1);
+      return;
+    }
     this.updatingItemId.set(item._id);
     this.orderService.updateItem(order._id, item._id, item.quantity + 1).subscribe({
       next: (res: any) => {
@@ -553,6 +612,10 @@ export class OrderEntryComponent implements OnInit {
   decExisting(item: any): void {
     const order = this.activeOrder();
     if (!order) return;
+    if (!this.isAdmin()) {
+      this.submitWaiterItemChange(order, item, this.displayExistingQty(item) - 1);
+      return;
+    }
     if (item.quantity <= 1) {
       this.updatingItemId.set(item._id);
       this.orderService.cancelItem(order._id, item._id).subscribe({
